@@ -32,7 +32,11 @@ pub fn parse(tokens: &[TokenIndex]) -> Result<Program, String> {
         return Err(String::from("unexpected end of file"));
     }
 
-    Ok(program)
+    if errors.is_empty() {
+        Ok(program)
+    } else {
+        Err(errors.join("\n"))
+    }
 }
 
 fn consume(
@@ -138,43 +142,69 @@ fn consume(
 
 fn parse_args(inner: &[TokenIndex], errors: &mut Vec<String>) -> Vec<Expr> {
     let mut args = Vec::new();
+    let mut expect_value = true;
     for token in inner {
-        match &token.token {
-            Token::Ident(name) => args.push(Expr::Var(name.clone())),
-            Token::Int(n) => args.push(Expr::Int(*n)),
-            Token::Str(s) => args.push(Expr::Str(s.clone())),
-            Token::Angle(inner) => args.push(Expr::Meta(parse_meta_path(inner, errors))),
-            Token::Comma => {}
-            _ => errors.push(format!(
-                "unexpected {} in call arguments at {}:{}",
-                describe(&token.token),
-                token.line,
-                token.column
-            )),
+        if expect_value {
+            match &token.token {
+                Token::Ident(name) => args.push(Expr::Var(name.clone())),
+                Token::Int(n) => args.push(Expr::Int(*n)),
+                Token::Str(s) => args.push(Expr::Str(s.clone())),
+                Token::Angle(inner) => args.push(parse_meta(inner, errors)),
+                _ => errors.push(format!(
+                    "unexpected {} in call arguments at {}:{}",
+                    describe(&token.token),
+                    token.line,
+                    token.column
+                )),
+            }
+            expect_value = false;
+        } else {
+            match &token.token {
+                Token::Comma => expect_value = true,
+                _ => errors.push(format!(
+                    "expected `,` between call arguments at {}:{}",
+                    token.line, token.column
+                )),
+            }
         }
     }
     args
 }
 
-fn parse_meta_path(inner: &[TokenIndex], errors: &mut Vec<String>) -> Vec<String> {
-    let mut path = Vec::new();
-    let mut expect_name = true;
+fn parse_meta(inner: &[TokenIndex], errors: &mut Vec<String>) -> Expr {
+    let mut segs: Vec<String> = Vec::new();
+    let mut expect_ident = true;
     for token in inner {
-        match &token.token {
-            Token::Ident(name) if expect_name => {
-                path.push(name.clone());
-                expect_name = false;
+        if expect_ident {
+            match &token.token {
+                Token::Ident(name) => segs.push(name.clone()),
+                _ => errors.push(format!(
+                    "expected identifier in meta expression at {}:{}",
+                    token.line, token.column
+                )),
             }
-            Token::ColonColon if !expect_name => expect_name = true,
-            _ => errors.push(format!(
-                "unexpected {} in meta path at {}:{}",
-                describe(&token.token),
-                token.line,
-                token.column
-            )),
+            expect_ident = false;
+        } else {
+            match &token.token {
+                Token::ColonColon => expect_ident = true,
+                _ => errors.push(format!(
+                    "expected `::` in meta expression at {}:{}",
+                    token.line, token.column
+                )),
+            }
         }
     }
-    path
+
+    if segs.len() < 2 {
+        errors.push(String::from(
+            "meta expression needs at least two `::`-separated names",
+        ));
+        return Expr::Meta(String::new(), String::new());
+    }
+
+    let meta = segs.pop().unwrap();
+    let var = segs.join("::");
+    Expr::Meta(var, meta)
 }
 
 fn describe(token: &Token) -> String {

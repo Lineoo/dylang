@@ -110,8 +110,7 @@ man::jump();
 
 // 完全限定语法（通过符号跳转元表本身，而不是跳转元表内匹配的符号成员）
 
-<man::Man::Person>::jump();
-<Man::Person>::jump(man);
+Man(Person)::jump(man);
 
 // 一个函数除了有运行时部分还有解释器部分
 
@@ -138,3 +137,35 @@ let c = add(a, b);
 // 解释器调用
 
 let c impl add::(a, b);
+
+// trait 链只传递一层
+
+struct Entity {
+    // ...
+}
+
+struct Person {
+    fn jump(&self), // jump: fn(&Person)
+}
+
+struct Man {
+    name: &str
+}
+
+Person impl Entity {
+    // ...
+};
+
+Man impl Person {
+    fn jump(&self) {
+        print(f"jump! {self.name}");
+    }
+};
+
+// 这里 `Man` 不实现 `Entity`
+// 可以这样继承 `Person` 的实现
+
+Man impl Person(Entity);
+
+Man::jump(man)
+Man(Person)::jump(man);

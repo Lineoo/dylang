@@ -96,28 +96,15 @@ impl Evaluator {
             Expr::Int(n) => Ok(Value::Int(*n)),
             Expr::Str(s) => Ok(Value::Str(s.clone())),
             Expr::Var(name) => Ok(Value::Var(name.clone())),
-            Expr::Meta(path) => {
-                let Some(mut table) = self.vars.get(&path[0]) else {
-                    return Err(format!("undeclared variable {} in meta path", path[0]));
+            Expr::Meta(var, meta) => {
+                let Some(table) = self.vars.get(var) else {
+                    return Err(format!("undeclared variable {var} in meta table fetch"));
                 };
-                let mut value = None;
-                for name in &path[1..] {
-                    let entry = table
-                        .get(name)
-                        .cloned()
-                        .ok_or_else(|| format!("no meta entry `{name}` on {}", path[0]))?;
-                    value = Some(entry.clone());
-                    if let Value::Var(var) = entry {
-                        table = self.vars.get(&var).ok_or_else(|| {
-                            format!("undeclared variable {var} in meta path")
-                        })?;
-                    } else {
-                        break;
-                    }
+
+                match table.get(meta) {
+                    Some(value) => Ok(value.clone()),
+                    None => Err(format!("empty meta path for {var}")),
                 }
-                value.ok_or_else(|| {
-                    format!("empty meta path for {}", path.join("::"))
-                })
             }
         }
     }
