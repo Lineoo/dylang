@@ -108,7 +108,33 @@ Man impl Person {
 let man = Man { name: "john"};
 man::jump();
 
-// 完全限定语法（通过显式类型名取元表）
+// 完全限定语法（通过符号跳转元表本身，而不是跳转元表内匹配的符号成员）
 
-<man.Man.Person>::jump();
-<Man.Person>::jump(man);
+<man::Man::Person>::jump();
+<Man::Person>::jump(man);
+
+// 一个函数除了有运行时部分还有解释器部分
+
+fn add(a: i32, b: i32): i32 {
+    call("add", a, b)
+} ::(a: Constant<i32>, b: Constant<i32>): Constant<i32> {
+    call::("add", a::value, b::value)
+}
+
+// fn 也是糖
+
+let add impl Func {
+    args: [/* .. */],
+    cmd: [Cmd {
+        var: "call",
+        args: ["add", "a", "b"],
+    }],
+};
+
+// 运行时调用
+
+let c = add(a, b);
+
+// 解释器调用
+
+let c impl add::(a, b);

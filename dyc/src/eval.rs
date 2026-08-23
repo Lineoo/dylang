@@ -1,42 +1,45 @@
 use std::collections::HashMap;
 
-use crate::ast::{Program, Stmt, Expr};
+use crate::ast::{Expr, Program, Stmt};
+
+const TYPE_IDENT: &str = "type";
+const I64_IDENT: &str = "i64";
+const STR_IDENT: &str = "str";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Int(i64),
     Str(String),
+    #[expect(unused)]
+    Vec(Vec<Value>),
+    #[expect(unused)]
+    Map(HashMap<String, Value>),
+    Var(String),
     Nil,
 }
 
-#[derive(Debug, Default)]
-pub struct Env {
-    vars: HashMap<String, Value>,
-    impls: HashMap<String, Value>,
-}
-
-impl Env {
-    pub fn define(&mut self, name: String, value: Value) {
-        self.vars.insert(name, value);
-    }
-
-    pub fn set(&mut self, name: String, value: Value) -> Result<(), String> {
-        if self.vars.contains_key(&name) {
-            self.vars.insert(name, value);
-            Ok(())
-        } else {
-            Err(format!("assignment to undefined variable `{name}`"))
-        }
-    }
-}
-
+#[derive(Debug)]
 pub struct Evaluator {
-    pub env: Env,
+    pub vars: HashMap<String, HashMap<String, Value>>,
 }
 
 impl Evaluator {
     pub fn new() -> Self {
-        Evaluator { env: Env::default() }
+        let mut vars = HashMap::new();
+
+        let mut type_type = HashMap::new();
+        type_type.insert(String::from(TYPE_IDENT), Value::Var(TYPE_IDENT.into()));
+        vars.insert(String::from(TYPE_IDENT), type_type);
+
+        let mut i64_type = HashMap::new();
+        i64_type.insert(String::from(TYPE_IDENT), Value::Var(I64_IDENT.into()));
+        vars.insert(String::from(I64_IDENT), i64_type);
+
+        let mut str_type = HashMap::new();
+        str_type.insert(String::from(TYPE_IDENT), Value::Var(STR_IDENT.into()));
+        vars.insert(String::from(STR_IDENT), str_type);
+
+        Evaluator { vars }
     }
 
     pub fn eval(&mut self, program: &Program) -> Result<Value, String> {
@@ -50,40 +53,31 @@ impl Evaluator {
     fn eval_stmt(&mut self, stmt: &Stmt) -> Result<Value, String> {
         match stmt {
             Stmt::Let(let_stmt) => {
-                let value = match &let_stmt.let_assign {
-                    Some(assign) => self.eval_expr(&assign.expr)?,
-                    None => Value::Nil,
-                };
-                self.env.define(let_stmt.var.clone(), value.clone());
+                self.vars.insert(let_stmt.var.clone(), HashMap::new());
                 if let Some(imp) = &let_stmt.let_impl {
-                    let value = self.eval_expr(&imp.expr)?;
-                    self.env.impls.insert(imp.var.clone(), value);
+                    self.eval_stmt(&Stmt::Impl(imp.clone()))?;
                 }
-                Ok(value)
+
+                Ok(Value::Nil)
             }
-            Stmt::Assign(assign) => {
-                let value = self.eval_expr(&assign.expr)?;
-                self.env.set(assign.var.clone(), value.clone())?;
-                Ok(value)
-            }
+            Stmt::Assign(_assign) => Ok(Value::Nil),
             Stmt::Impl(imp) => {
-                let value = self.eval_expr(&imp.expr)?;
-                self.env.impls.insert(imp.var.clone(), value.clone());
-                Ok(value)
+                let Some(tables) = self.vars.get_mut(&imp.var) else {
+                    return Err(format!("undeclared variable {}", imp.var));
+                };
+
+                let (k, v) = Self::eval_expr(&imp.expr)?;
+                tables.insert(k, v);
+
+                Ok(Value::Nil)
             }
         }
     }
 
-    fn eval_expr(&mut self, expr: &Expr) -> Result<Value, String> {
+    fn eval_expr(expr: &Expr) -> Result<(String, Value), String> {
         match expr {
-            Expr::Int(n) => Ok(Value::Int(*n)),
-            Expr::Str(s) => Ok(Value::Str(s.clone())),
+            Expr::Int(n) => Ok((String::from(I64_IDENT), Value::Int(*n))),
+            Expr::Str(s) => Ok((String::from(STR_IDENT), Value::Str(s.clone()))),
         }
-    }
-}
-
-impl Default for Evaluator {
-    fn default() -> Self {
-        Self::new()
     }
 }

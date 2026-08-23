@@ -19,13 +19,16 @@ pub enum Expr {
 #[derive(Debug, Clone)]
 pub struct Let {
     pub var: String,
+    #[expect(unused)]
     pub let_assign: Option<Assign>,
     pub let_impl: Option<Impl>,
 }
 
 #[derive(Debug, Clone)]
 pub struct Assign {
+    #[expect(unused)]
     pub var: String,
+    #[expect(unused)]
     pub expr: Expr,
 }
 
