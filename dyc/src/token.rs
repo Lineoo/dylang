@@ -1,4 +1,4 @@
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum Token {
     Ident(String),
     Int(i64),
@@ -6,6 +6,10 @@ pub enum Token {
     Let,
     Impl,
     Semicolon,
+    Comma,
+    ColonColon,
+    Colon,
+    Paren(Vec<TokenIndex>),
     Eq,
 }
 

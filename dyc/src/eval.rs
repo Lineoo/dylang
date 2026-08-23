@@ -6,9 +6,11 @@ const TYPE_IDENT: &str = "type";
 const I64_IDENT: &str = "i64";
 const STR_IDENT: &str = "str";
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum Value {
+    #[expect(unused)]
     Int(i64),
+    #[expect(unused)]
     Str(String),
     #[expect(unused)]
     Vec(Vec<Value>),
@@ -18,7 +20,7 @@ pub enum Value {
     Nil,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Evaluator {
     pub vars: HashMap<String, HashMap<String, Value>>,
 }
@@ -62,22 +64,49 @@ impl Evaluator {
             }
             Stmt::Assign(_assign) => Ok(Value::Nil),
             Stmt::Impl(imp) => {
+                let v = self.eval_expr(&imp.expr)?;
+                let k = value_type(&v);
                 let Some(tables) = self.vars.get_mut(&imp.var) else {
                     return Err(format!("undeclared variable {}", imp.var));
                 };
 
-                let (k, v) = Self::eval_expr(&imp.expr)?;
                 tables.insert(k, v);
 
+                Ok(Value::Nil)
+            }
+            Stmt::Call(_call) => Ok(Value::Nil),
+            Stmt::Eval(call) => {
+                match &call.var[..] {
+                    "println" => {
+                        for arg in &call.args {
+                            let v = self.eval_expr(arg)?;
+                            print!("{:?} ", v);
+                        }
+                        print!("\n");
+                    }
+                    _ => {}
+                }
                 Ok(Value::Nil)
             }
         }
     }
 
-    fn eval_expr(expr: &Expr) -> Result<(String, Value), String> {
+    fn eval_expr(&mut self, expr: &Expr) -> Result<Value, String> {
         match expr {
-            Expr::Int(n) => Ok((String::from(I64_IDENT), Value::Int(*n))),
-            Expr::Str(s) => Ok((String::from(STR_IDENT), Value::Str(s.clone()))),
+            Expr::Int(n) => Ok(Value::Int(*n)),
+            Expr::Str(s) => Ok(Value::Str(s.clone())),
+            Expr::Var(name) => Ok(Value::Var(name.clone())),
         }
+    }
+}
+
+fn value_type(value: &Value) -> String {
+    match value {
+        Value::Int(_) => I64_IDENT.into(),
+        Value::Str(_) => STR_IDENT.into(),
+        Value::Vec(values) => todo!(),
+        Value::Map(hash_map) => todo!(),
+        Value::Var(name) => name.clone(),
+        Value::Nil => todo!(),
     }
 }

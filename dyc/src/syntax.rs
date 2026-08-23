@@ -1,4 +1,4 @@
-use crate::ast::{Assign, Expr, Impl, Let, Program, Stmt};
+use crate::ast::{Assign, Call, Expr, Let, Program, Stmt};
 use crate::token::{Token, TokenIndex};
 
 enum Parser {
@@ -14,6 +14,9 @@ enum Parser {
     EqExpr(String, Expr),
     Impl(String),
     ImplExpr(String, Expr),
+    EvalHead(String),
+    Eval(String, Vec<Expr>),
+    Call(String, Vec<Expr>),
 }
 
 pub fn parse(tokens: &[TokenIndex]) -> Result<Program, String> {
@@ -83,31 +86,42 @@ fn consume(
                     var: name.clone(),
                     expr: e,
                 }),
-                let_impl: Some(Impl {
+                let_impl: Some(Assign {
                     var: name.clone(),
                     expr: meta.clone(),
                 }),
             }));
             Parser::Init
         }
-        (Token::Eq, Parser::Var(name)) => Parser::Eq(name.clone()),
-        (Token::Impl, Parser::Var(name)) => Parser::Impl(name.clone()),
-        (Token::Int(n), Parser::Eq(name)) => Parser::EqExpr(name.clone(), Expr::Int(*n)),
-        (Token::Str(s), Parser::Eq(name)) => Parser::EqExpr(name.clone(), Expr::Str(s.clone())),
-        (Token::Semicolon, Parser::EqExpr(name, expr)) => {
-            program.stmts.push(Stmt::Assign(Assign {
-                var: name.clone(),
-                expr: expr.clone(),
-            }));
+        (Token::Eq, Parser::Var(name)) => Parser::Eq(name),
+        (Token::Impl, Parser::Var(name)) => Parser::Impl(name),
+        (Token::ColonColon, Parser::Var(name)) => Parser::EvalHead(name),
+        (Token::Paren(inner), Parser::Var(name)) => {
+            let args = parse_args(inner, errors);
+            Parser::Call(name, args)
+        }
+        (Token::Paren(inner), Parser::EvalHead(var)) => {
+            let args = parse_args(inner, errors);
+            Parser::Eval(var, args)
+        }
+        (Token::Semicolon, Parser::Call(var, args)) => {
+            program.stmts.push(Stmt::Call(Call { var, args }));
             Parser::Init
         }
-        (Token::Int(n), Parser::Impl(name)) => Parser::ImplExpr(name.clone(), Expr::Int(*n)),
-        (Token::Str(s), Parser::Impl(name)) => Parser::ImplExpr(name.clone(), Expr::Str(s.clone())),
-        (Token::Semicolon, Parser::ImplExpr(name, expr)) => {
-            program.stmts.push(Stmt::Impl(Impl {
-                var: name.clone(),
-                expr: expr.clone(),
-            }));
+        (Token::Semicolon, Parser::Eval(var, args)) => {
+            program.stmts.push(Stmt::Eval(Call { var, args }));
+            Parser::Init
+        }
+        (Token::Int(n), Parser::Eq(name)) => Parser::EqExpr(name, Expr::Int(*n)),
+        (Token::Str(s), Parser::Eq(name)) => Parser::EqExpr(name, Expr::Str(s.clone())),
+        (Token::Semicolon, Parser::EqExpr(var, expr)) => {
+            program.stmts.push(Stmt::Assign(Assign { var, expr }));
+            Parser::Init
+        }
+        (Token::Int(n), Parser::Impl(name)) => Parser::ImplExpr(name, Expr::Int(*n)),
+        (Token::Str(s), Parser::Impl(name)) => Parser::ImplExpr(name, Expr::Str(s.clone())),
+        (Token::Semicolon, Parser::ImplExpr(var, expr)) => {
+            program.stmts.push(Stmt::Impl(Assign { var, expr }));
             Parser::Init
         }
         (_, p) => {
@@ -122,6 +136,25 @@ fn consume(
     }
 }
 
+fn parse_args(inner: &[TokenIndex], errors: &mut Vec<String>) -> Vec<Expr> {
+    let mut args = Vec::new();
+    for token in inner {
+        match &token.token {
+            Token::Ident(name) => args.push(Expr::Var(name.clone())),
+            Token::Int(n) => args.push(Expr::Int(*n)),
+            Token::Str(s) => args.push(Expr::Str(s.clone())),
+            Token::Comma => {}
+            _ => errors.push(format!(
+                "unexpected {} in call arguments at {}:{}",
+                describe(&token.token),
+                token.line,
+                token.column
+            )),
+        }
+    }
+    args
+}
+
 fn describe(token: &Token) -> String {
     match token {
         Token::Ident(name) => format!("identifier `{name}`"),
@@ -130,6 +163,10 @@ fn describe(token: &Token) -> String {
         Token::Let => "keyword `let`".to_string(),
         Token::Impl => "keyword `impl`".to_string(),
         Token::Semicolon => "`;`".to_string(),
+        Token::Comma => "`,`".to_string(),
+        Token::ColonColon => "`::`".to_string(),
+        Token::Colon => "`:`".to_string(),
+        Token::Paren(_) => "`(...)`".to_string(),
         Token::Eq => "`=`".to_string(),
     }
 }
