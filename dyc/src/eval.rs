@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::ast::{Expr, Program, Stmt};
+use crate::ast::{Program, Stmt, Expr};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -9,19 +9,10 @@ pub enum Value {
     Nil,
 }
 
-impl Value {
-    pub fn describe(&self) -> String {
-        match self {
-            Value::Int(n) => n.to_string(),
-            Value::Str(s) => format!("\"{s}\""),
-            Value::Nil => "nil".to_string(),
-        }
-    }
-}
-
 #[derive(Debug, Default)]
 pub struct Env {
     vars: HashMap<String, Value>,
+    impls: HashMap<String, Value>,
 }
 
 impl Env {
@@ -29,8 +20,13 @@ impl Env {
         self.vars.insert(name, value);
     }
 
-    pub fn get(&self, name: &str) -> Option<&Value> {
-        self.vars.get(name)
+    pub fn set(&mut self, name: String, value: Value) -> Result<(), String> {
+        if self.vars.contains_key(&name) {
+            self.vars.insert(name, value);
+            Ok(())
+        } else {
+            Err(format!("assignment to undefined variable `{name}`"))
+        }
     }
 }
 
@@ -53,12 +49,28 @@ impl Evaluator {
 
     fn eval_stmt(&mut self, stmt: &Stmt) -> Result<Value, String> {
         match stmt {
-            Stmt::Let { name, value } => {
-                let value = self.eval_expr(value)?;
-                self.env.define(name.clone(), value.clone());
+            Stmt::Let(let_stmt) => {
+                let value = match &let_stmt.let_assign {
+                    Some(assign) => self.eval_expr(&assign.expr)?,
+                    None => Value::Nil,
+                };
+                self.env.define(let_stmt.var.clone(), value.clone());
+                if let Some(imp) = &let_stmt.let_impl {
+                    let value = self.eval_expr(&imp.expr)?;
+                    self.env.impls.insert(imp.var.clone(), value);
+                }
                 Ok(value)
             }
-            Stmt::Expr(expr) => self.eval_expr(expr),
+            Stmt::Assign(assign) => {
+                let value = self.eval_expr(&assign.expr)?;
+                self.env.set(assign.var.clone(), value.clone())?;
+                Ok(value)
+            }
+            Stmt::Impl(imp) => {
+                let value = self.eval_expr(&imp.expr)?;
+                self.env.impls.insert(imp.var.clone(), value.clone());
+                Ok(value)
+            }
         }
     }
 
@@ -66,23 +78,6 @@ impl Evaluator {
         match expr {
             Expr::Int(n) => Ok(Value::Int(*n)),
             Expr::Str(s) => Ok(Value::Str(s.clone())),
-            Expr::Var(name) => self
-                .env
-                .get(name)
-                .cloned()
-                .ok_or_else(|| format!("undefined variable `{name}`")),
-            Expr::Call { callee, args } => {
-                let callee = self.eval_expr(callee)?;
-                let mut arg_values = Vec::new();
-                for arg in args {
-                    arg_values.push(self.eval_expr(arg)?);
-                }
-                Err(format!(
-                    "cannot call value `{}` with {} argument(s)",
-                    callee.describe(),
-                    arg_values.len()
-                ))
-            }
         }
     }
 }

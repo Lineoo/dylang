@@ -101,11 +101,14 @@ Man impl Person {
     fn jump(&self) {
         print(f"jump! {self.name}");
     }
-}；
+};
 
 // struct 和 fn 都是语法糖（函数、类型一等公民）
 
 let man = Man { name: "john"};
 man::jump();
 
+// 完全限定语法（通过显式类型名取元表）
 
+<man.Man.Person>::jump();
+<Man.Person>::jump(man);

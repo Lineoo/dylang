@@ -1,0 +1,185 @@
+use crate::token::{Token, TokenIndex};
+
+enum Lexer {
+    Init,
+    Ident(String),
+    Number(String),
+    Str(String),
+    StrEscape(String),
+    Slash,
+    LineAnnotation,
+    BlockAnnotation,
+    BlockAnnotationEnd,
+}
+
+pub fn tokenize(src: &str) -> Result<Vec<TokenIndex>, String> {
+    let mut tokens: Vec<TokenIndex> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    let mut lexer: Lexer = Lexer::Init;
+    let mut line: usize = 1;
+    let mut column: usize = 0;
+
+    for ch in src.chars() {
+        if ch == '\n' {
+            line += 1;
+            column = 0;
+        }
+        column += 1;
+
+        lexer = consume(&mut tokens, &mut errors, lexer, Some(ch), line, column);
+    }
+
+    consume(&mut tokens, &mut errors, lexer, None, line, column);
+
+    Ok(tokens)
+}
+
+fn consume(
+    tokens: &mut Vec<TokenIndex>,
+    errors: &mut Vec<String>,
+    lexer: Lexer,
+    ch: Option<char>,
+    line: usize,
+    column: usize,
+) -> Lexer {
+    match (ch, lexer) {
+        (Some(ch), Lexer::Ident(mut ident)) if is_ident_continue(ch) => {
+            ident.push(ch);
+            Lexer::Ident(ident)
+        }
+        (Some(ch), Lexer::Ident(ident)) => {
+            let token = ident_token(ident);
+            tokens.push(TokenIndex {
+                token,
+                line,
+                column,
+            });
+            consume(tokens, errors, Lexer::Init, Some(ch), line, column)
+        }
+        (Some(ch), Lexer::Number(mut number)) if ch.is_ascii_digit() => {
+            number.push(ch);
+            Lexer::Number(number)
+        }
+        (Some(ch), Lexer::Number(number)) => {
+            let n = number
+                .parse::<i64>()
+                .map_err(|_| format!("invalid number `{number}` at {line}:{column}"))
+                .unwrap();
+            tokens.push(TokenIndex {
+                token: Token::Int(n),
+                line,
+                column,
+            });
+            consume(tokens, errors, Lexer::Init, Some(ch), line, column)
+        }
+        (Some('"'), Lexer::Str(string)) => {
+            tokens.push(TokenIndex {
+                token: Token::Str(string.clone()),
+                line,
+                column,
+            });
+            Lexer::Init
+        }
+        (Some('\\'), Lexer::Str(string)) => Lexer::StrEscape(string),
+        (Some(ch), Lexer::Str(mut string)) => {
+            string.push(ch);
+            Lexer::Str(string)
+        }
+        (Some(ch), Lexer::StrEscape(string)) => {
+            let mut escaped = string.clone();
+            match ch {
+                'n' => escaped.push('\n'),
+                't' => escaped.push('\t'),
+                'r' => escaped.push('\r'),
+                '\\' => escaped.push('\\'),
+                '"' => escaped.push('"'),
+                other => {
+                    panic!("unknown escape sequence `\\{other}` at {line}:{column}");
+                }
+            }
+            Lexer::Str(escaped)
+        }
+        (Some('/'), Lexer::Slash) => Lexer::LineAnnotation,
+        (Some('*'), Lexer::Slash) => Lexer::BlockAnnotation,
+        (Some(_), Lexer::Slash) => {
+            panic!("unexpected character `/` at {line}:{column}");
+        }
+        (Some('\n'), Lexer::LineAnnotation) => Lexer::Init,
+        (Some('*'), Lexer::BlockAnnotation) => Lexer::BlockAnnotationEnd,
+        (Some('/'), Lexer::BlockAnnotationEnd) => Lexer::Init,
+        (Some(_), Lexer::BlockAnnotationEnd) => Lexer::BlockAnnotation,
+        (Some(_), Lexer::LineAnnotation) => Lexer::LineAnnotation,
+        (Some(_), Lexer::BlockAnnotation) => Lexer::BlockAnnotation,
+        (Some(ch), Lexer::Init) if ch.is_ascii_whitespace() => Lexer::Init,
+        (Some(ch), Lexer::Init) if is_ident_start(ch) => Lexer::Ident(String::from(ch)),
+        (Some(ch), Lexer::Init) if ch.is_ascii_digit() => Lexer::Number(String::from(ch)),
+        (Some('"'), Lexer::Init) => Lexer::Str(String::new()),
+        (Some('/'), Lexer::Init) => Lexer::Slash,
+        (Some('='), Lexer::Init) => {
+            tokens.push(TokenIndex {
+                token: Token::Eq,
+                line,
+                column,
+            });
+            Lexer::Init
+        }
+        (Some(';'), Lexer::Init) => {
+            tokens.push(TokenIndex {
+                token: Token::Semicolon,
+                line,
+                column,
+            });
+            Lexer::Init
+        }
+        (Some(ch), Lexer::Init) => {
+            panic!("unexpected character `{ch}` at {line}:{column}");
+        }
+        (None, Lexer::Ident(ident)) => {
+            let token = ident_token(ident);
+            tokens.push(TokenIndex {
+                token,
+                line,
+                column,
+            });
+            Lexer::Init
+        }
+        (None, Lexer::Number(number)) => {
+            let n = number
+                .parse::<i64>()
+                .map_err(|_| format!("invalid number `{number}` at {line}:{column}"))
+                .unwrap();
+            tokens.push(TokenIndex {
+                token: Token::Int(n),
+                line,
+                column,
+            });
+            Lexer::Init
+        }
+        (None, Lexer::Str(_) | Lexer::StrEscape(_)) => {
+            panic!("unterminated string literal at {line}:{column}");
+        }
+        (None, Lexer::Slash) => {
+            panic!("unexpected character `/` at {line}:{column}");
+        }
+        (None, Lexer::BlockAnnotation | Lexer::BlockAnnotationEnd) => {
+            panic!("unterminated block comment at {line}:{column}");
+        }
+        (None, Lexer::LineAnnotation | Lexer::Init) => Lexer::Init,
+    }
+}
+
+fn ident_token(ident: String) -> Token {
+    match &ident[..] {
+        "let" => Token::Let,
+        "impl" => Token::Impl,
+        _ => Token::Ident(ident),
+    }
+}
+
+fn is_ident_start(c: char) -> bool {
+    c.is_ascii_alphabetic() || c == '_'
+}
+
+fn is_ident_continue(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}

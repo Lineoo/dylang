@@ -1,7 +1,8 @@
 mod ast;
 mod eval;
-mod lexer;
-mod parser;
+mod lexical;
+mod syntax;
+mod token;
 
 use std::{env, fs, process};
 
@@ -27,10 +28,10 @@ fn main() {
 }
 
 fn run(src: &str) -> Result<(), String> {
-    let tokens = lexer::Lexer::new(src).tokenize()?;
+    let tokens = lexical::tokenize(src)?;
+    let program = syntax::parse(&tokens)?;
 
-    let mut parser = parser::Parser::new(tokens);
-    let program = parser.parse()?;
+    println!("{:?}", program);
 
     let mut evaluator = eval::Evaluator::new();
     evaluator.eval(&program)?;
