@@ -96,6 +96,29 @@ impl Evaluator {
             Expr::Int(n) => Ok(Value::Int(*n)),
             Expr::Str(s) => Ok(Value::Str(s.clone())),
             Expr::Var(name) => Ok(Value::Var(name.clone())),
+            Expr::Meta(path) => {
+                let Some(mut table) = self.vars.get(&path[0]) else {
+                    return Err(format!("undeclared variable {} in meta path", path[0]));
+                };
+                let mut value = None;
+                for name in &path[1..] {
+                    let entry = table
+                        .get(name)
+                        .cloned()
+                        .ok_or_else(|| format!("no meta entry `{name}` on {}", path[0]))?;
+                    value = Some(entry.clone());
+                    if let Value::Var(var) = entry {
+                        table = self.vars.get(&var).ok_or_else(|| {
+                            format!("undeclared variable {var} in meta path")
+                        })?;
+                    } else {
+                        break;
+                    }
+                }
+                value.ok_or_else(|| {
+                    format!("empty meta path for {}", path.join("::"))
+                })
+            }
         }
     }
 }
@@ -104,8 +127,8 @@ fn value_type(value: &Value) -> String {
     match value {
         Value::Int(_) => I64_IDENT.into(),
         Value::Str(_) => STR_IDENT.into(),
-        Value::Vec(values) => todo!(),
-        Value::Map(hash_map) => todo!(),
+        Value::Vec(_) => todo!(),
+        Value::Map(_) => todo!(),
         Value::Var(name) => name.clone(),
         Value::Nil => todo!(),
     }

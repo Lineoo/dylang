@@ -31,8 +31,6 @@ fn run(src: &str) -> Result<(), String> {
     let tokens = lexical::tokenize(src)?;
     let program = syntax::parse(&tokens)?;
 
-    println!("{:?}", program);
-
     let mut evaluator = eval::Evaluator::new();
     evaluator.eval(&program)?;
     Ok(())

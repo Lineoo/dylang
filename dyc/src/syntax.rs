@@ -143,6 +143,7 @@ fn parse_args(inner: &[TokenIndex], errors: &mut Vec<String>) -> Vec<Expr> {
             Token::Ident(name) => args.push(Expr::Var(name.clone())),
             Token::Int(n) => args.push(Expr::Int(*n)),
             Token::Str(s) => args.push(Expr::Str(s.clone())),
+            Token::Angle(inner) => args.push(Expr::Meta(parse_meta_path(inner, errors))),
             Token::Comma => {}
             _ => errors.push(format!(
                 "unexpected {} in call arguments at {}:{}",
@@ -153,6 +154,27 @@ fn parse_args(inner: &[TokenIndex], errors: &mut Vec<String>) -> Vec<Expr> {
         }
     }
     args
+}
+
+fn parse_meta_path(inner: &[TokenIndex], errors: &mut Vec<String>) -> Vec<String> {
+    let mut path = Vec::new();
+    let mut expect_name = true;
+    for token in inner {
+        match &token.token {
+            Token::Ident(name) if expect_name => {
+                path.push(name.clone());
+                expect_name = false;
+            }
+            Token::ColonColon if !expect_name => expect_name = true,
+            _ => errors.push(format!(
+                "unexpected {} in meta path at {}:{}",
+                describe(&token.token),
+                token.line,
+                token.column
+            )),
+        }
+    }
+    path
 }
 
 fn describe(token: &Token) -> String {
@@ -167,6 +189,7 @@ fn describe(token: &Token) -> String {
         Token::ColonColon => "`::`".to_string(),
         Token::Colon => "`:`".to_string(),
         Token::Paren(_) => "`(...)`".to_string(),
+        Token::Angle(_) => "`<...>`".to_string(),
         Token::Eq => "`=`".to_string(),
     }
 }

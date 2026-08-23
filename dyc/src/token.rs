@@ -10,6 +10,7 @@ pub enum Token {
     ColonColon,
     Colon,
     Paren(Vec<TokenIndex>),
+    Angle(Vec<TokenIndex>),
     Eq,
 }
 

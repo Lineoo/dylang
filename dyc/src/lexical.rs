@@ -12,6 +12,7 @@ enum Lexer {
     Slash,
     Colon,
     Paren(Box<Lexer>, Vec<TokenIndex>),
+    Angle(Box<Lexer>, Vec<TokenIndex>),
     LineAnnotation,
     BlockAnnotation,
     BlockAnnotationEnd,
@@ -150,6 +151,25 @@ fn consume(
             Lexer::Paren(sub, sub_tokens)
         }
 
+        (Some('>'), Lexer::Angle(mut sub, sub_tokens)) => {
+            let mut sub_tokens = sub_tokens;
+            let mut sub_lexer = std::mem::take(sub.as_mut());
+            sub_lexer = consume(&mut sub_tokens, errors, sub_lexer, None, line, column);
+            debug_assert!(matches!(sub_lexer, Lexer::Term));
+            tokens.push(TokenIndex {
+                token: Token::Angle(sub_tokens),
+                line,
+                column,
+            });
+            Lexer::Init
+        }
+        (Some(ch), Lexer::Angle(mut sub, mut sub_tokens)) => {
+            let mut sub_lexer = std::mem::take(sub.as_mut());
+            sub_lexer = consume(&mut sub_tokens, errors, sub_lexer, Some(ch), line, column);
+            *sub = sub_lexer;
+            Lexer::Angle(sub, sub_tokens)
+        }
+
         (Some(ch), Lexer::Init) if ch.is_ascii_whitespace() => Lexer::Init,
         (Some(ch), Lexer::Init) if is_ident_start(ch) => Lexer::Ident(String::from(ch)),
         (Some(ch), Lexer::Init) if ch.is_ascii_digit() => Lexer::Number(String::from(ch)),
@@ -180,6 +200,7 @@ fn consume(
             Lexer::Init
         }
         (Some('('), Lexer::Init) => Lexer::Paren(Box::new(Lexer::Init), Vec::new()),
+        (Some('<'), Lexer::Init) => Lexer::Angle(Box::new(Lexer::Init), Vec::new()),
         (Some(':'), Lexer::Init) => Lexer::Colon,
         (Some(ch), Lexer::Init) => {
             errors.push(format!("unexpected character `{ch}` at {line}:{column}"));
@@ -255,6 +276,10 @@ fn consume(
         }
         (None, Lexer::Paren(..)) => {
             errors.push(format!("unclosed parentheses block at {line}:{column}"));
+            Lexer::Term
+        }
+        (None, Lexer::Angle(..)) => {
+            errors.push(format!("unclosed angle block at {line}:{column}"));
             Lexer::Term
         }
         (None, Lexer::LineAnnotation | Lexer::Init | Lexer::Term) => Lexer::Term,

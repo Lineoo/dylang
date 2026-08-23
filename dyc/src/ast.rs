@@ -29,6 +29,7 @@ pub enum Expr {
     Int(i64),
     Str(String),
     Var(String),
+    Meta(Vec<String>),
 }
 
 #[derive(Debug, Clone)]
