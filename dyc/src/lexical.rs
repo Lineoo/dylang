@@ -31,7 +31,11 @@ pub fn tokenize(src: &str) -> Result<Vec<TokenIndex>, String> {
 
     consume(&mut tokens, &mut errors, lexer, None, line, column);
 
-    Ok(tokens)
+    if errors.is_empty() {
+        Ok(tokens)
+    } else {
+        Err(errors.join("\n"))
+    }
 }
 
 fn consume(
@@ -60,18 +64,20 @@ fn consume(
             number.push(ch);
             Lexer::Number(number)
         }
-        (Some(ch), Lexer::Number(number)) => {
-            let n = number
-                .parse::<i64>()
-                .map_err(|_| format!("invalid number `{number}` at {line}:{column}"))
-                .unwrap();
-            tokens.push(TokenIndex {
-                token: Token::Int(n),
-                line,
-                column,
-            });
-            consume(tokens, errors, Lexer::Init, Some(ch), line, column)
-        }
+        (Some(ch), Lexer::Number(number)) => match number.parse::<i64>() {
+            Ok(n) => {
+                tokens.push(TokenIndex {
+                    token: Token::Int(n),
+                    line,
+                    column,
+                });
+                consume(tokens, errors, Lexer::Init, Some(ch), line, column)
+            }
+            Err(_) => {
+                errors.push(format!("invalid number `{number}` at {line}:{column}"));
+                consume(tokens, errors, Lexer::Init, Some(ch), line, column)
+            }
+        },
         (Some('"'), Lexer::Str(string)) => {
             tokens.push(TokenIndex {
                 token: Token::Str(string.clone()),
@@ -94,15 +100,20 @@ fn consume(
                 '\\' => escaped.push('\\'),
                 '"' => escaped.push('"'),
                 other => {
-                    panic!("unknown escape sequence `\\{other}` at {line}:{column}");
+                    errors.push(format!(
+                        "unknown escape sequence `\\{other}` at {line}:{column}"
+                    ));
+                    escaped.push('\\');
+                    escaped.push(other);
                 }
             }
             Lexer::Str(escaped)
         }
         (Some('/'), Lexer::Slash) => Lexer::LineAnnotation,
         (Some('*'), Lexer::Slash) => Lexer::BlockAnnotation,
-        (Some(_), Lexer::Slash) => {
-            panic!("unexpected character `/` at {line}:{column}");
+        (Some(ch), Lexer::Slash) => {
+            errors.push(format!("unexpected character `/` at {line}:{column}"));
+            consume(tokens, errors, Lexer::Init, Some(ch), line, column)
         }
         (Some('\n'), Lexer::LineAnnotation) => Lexer::Init,
         (Some('*'), Lexer::BlockAnnotation) => Lexer::BlockAnnotationEnd,
@@ -132,7 +143,8 @@ fn consume(
             Lexer::Init
         }
         (Some(ch), Lexer::Init) => {
-            panic!("unexpected character `{ch}` at {line}:{column}");
+            errors.push(format!("unexpected character `{ch}` at {line}:{column}"));
+            Lexer::Init
         }
         (None, Lexer::Ident(ident)) => {
             let token = ident_token(ident);
@@ -143,26 +155,31 @@ fn consume(
             });
             Lexer::Init
         }
-        (None, Lexer::Number(number)) => {
-            let n = number
-                .parse::<i64>()
-                .map_err(|_| format!("invalid number `{number}` at {line}:{column}"))
-                .unwrap();
-            tokens.push(TokenIndex {
-                token: Token::Int(n),
-                line,
-                column,
-            });
+        (None, Lexer::Number(number)) => match number.parse::<i64>() {
+            Ok(n) => {
+                tokens.push(TokenIndex {
+                    token: Token::Int(n),
+                    line,
+                    column,
+                });
+                Lexer::Init
+            }
+            Err(_) => {
+                errors.push(format!("invalid number `{number}` at {line}:{column}"));
+                Lexer::Init
+            }
+        },
+        (None, Lexer::Str(_) | Lexer::StrEscape(_)) => {
+            errors.push(format!("unterminated string literal at {line}:{column}"));
             Lexer::Init
         }
-        (None, Lexer::Str(_) | Lexer::StrEscape(_)) => {
-            panic!("unterminated string literal at {line}:{column}");
-        }
         (None, Lexer::Slash) => {
-            panic!("unexpected character `/` at {line}:{column}");
+            errors.push(format!("unexpected character `/` at {line}:{column}"));
+            Lexer::Init
         }
         (None, Lexer::BlockAnnotation | Lexer::BlockAnnotationEnd) => {
-            panic!("unterminated block comment at {line}:{column}");
+            errors.push(format!("unterminated block comment at {line}:{column}"));
+            Lexer::Init
         }
         (None, Lexer::LineAnnotation | Lexer::Init) => Lexer::Init,
     }
