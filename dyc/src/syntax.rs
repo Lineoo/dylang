@@ -142,14 +142,19 @@ fn consume(
 
 fn parse_args(inner: &[TokenIndex], errors: &mut Vec<String>) -> Vec<Expr> {
     let mut args = Vec::new();
+    let mut i = 0;
     let mut expect_value = true;
-    for token in inner {
+    while i < inner.len() {
+        let token = &inner[i];
         if expect_value {
             match &token.token {
                 Token::Ident(name) => args.push(Expr::Var(name.clone())),
                 Token::Int(n) => args.push(Expr::Int(*n)),
                 Token::Str(s) => args.push(Expr::Str(s.clone())),
-                Token::Angle(inner) => args.push(parse_meta(inner, errors)),
+                Token::Angle(sub) => {
+                    let expr = parse_meta(sub, errors);
+                    args.push(parse_explicit_access(expr, inner, &mut i, errors));
+                }
                 _ => errors.push(format!(
                     "unexpected {} in call arguments at {}:{}",
                     describe(&token.token),
@@ -167,8 +172,50 @@ fn parse_args(inner: &[TokenIndex], errors: &mut Vec<String>) -> Vec<Expr> {
                 )),
             }
         }
+        i += 1;
     }
     args
+}
+
+// `<X::Y>::Z` — explicit access: inside meta table Y, jump to member Z.
+// `<X::Y>::Z::type` — jump to Z member's type meta table.
+fn parse_explicit_access(
+    expr: Expr,
+    inner: &[TokenIndex],
+    i: &mut usize,
+    errors: &mut Vec<String>,
+) -> Expr {
+    let mut segments: Vec<String> = Vec::new();
+    while *i + 1 < inner.len() && matches!(inner[*i + 1].token, Token::ColonColon) {
+        *i += 2;
+        if *i >= inner.len() {
+            errors.push(String::from(
+                "expected identifier after `::` in explicit meta access",
+            ));
+            break;
+        }
+        match &inner[*i].token {
+            Token::Ident(name) => segments.push(name.clone()),
+            other => errors.push(format!(
+                "expected identifier after `::`, found {} at {}:{}",
+                describe(other),
+                inner[*i].line,
+                inner[*i].column
+            )),
+        }
+    }
+
+    match segments.len() {
+        0 => expr,
+        1 => Expr::ExplicitAccess(Box::new(expr), segments[0].clone(), String::new()),
+        2 => Expr::ExplicitAccess(Box::new(expr), segments[0].clone(), segments[1].clone()),
+        n => {
+            errors.push(format!(
+                "too many `::` segments in explicit meta access ({n})"
+            ));
+            expr
+        }
+    }
 }
 
 // TODO current meta table fetch is not finalized yet

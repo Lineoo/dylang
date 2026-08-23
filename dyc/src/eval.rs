@@ -107,7 +107,37 @@ impl Evaluator {
                 }
             }
             Expr::ExplicitAccess(var, meta, field) => {
-                todo!()
+                let base = self.eval_expr(var)?;
+                let Value::Var(name) = base else {
+                    return Err(format!(
+                        "explicit meta access base must resolve to a symbol, got {base:?}"
+                    ));
+                };
+
+                let Some(table) = self.vars.get(&name) else {
+                    return Err(format!(
+                        "undeclared variable {name} in explicit meta table fetch"
+                    ));
+                };
+
+                match table.get(meta) {
+                    Some(value) => {
+                        if field.is_empty() {
+                            Ok(value.clone())
+                        } else {
+                            let Value::Var(sub) = value else {
+                                return Err(format!(
+                                    "explicit meta access {meta} must resolve to a symbol, got {value:?}"
+                                ));
+                            };
+                            match self.vars.get(sub).and_then(|t| t.get(field)) {
+                                Some(v) => Ok(v.clone()),
+                                None => Err(format!("empty meta path for {sub}")),
+                            }
+                        }
+                    }
+                    None => Err(format!("empty meta path for {name}")),
+                }
             }
         }
     }

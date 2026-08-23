@@ -27,12 +27,14 @@ println("Hello, runtime!");
 // `X` 符号 X
 // `<X::Y>` 符号 X 跳转到 Y 元表
 // `<X::Y>::Z` 符号 X 显式指定在元表 Y 内跳转到 Z 成员
+// `<<X::Y>::Z::type>` 跳转 Z 成员的 type 元表（在这里是 Var(type)）
 // X, Y 来自 当前范围，Z 来自 元表范围
 
-// 可能采用的新语法，正在评估和 fn-call 的关系
+// 可能采用的新语法，正在评估和 fn-call 的关联
 // `X(Y)` 符号 X 跳转到 Y 元表
 // `X(Y)::Z` 符号 X 显式指定在元表 Y 内跳转到 Z 成员
-// `(X(Y)::Z)::type`
+// `X(Y)::Z(type)` 跳转 Z 成员的 type 元表
 
 let pi100 = 314;
-println::(<pi100::TypedVariable>::type, i64); // 都输出 Var<i64>
+println::(<pi100::TypedVariable>::type, i64); // 都输出 Var(i64)
+println::(<<pi100::TypedVariable>::type::type>, <i64::type>); // 都输出 Var(type)
