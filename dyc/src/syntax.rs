@@ -171,6 +171,7 @@ fn parse_args(inner: &[TokenIndex], errors: &mut Vec<String>) -> Vec<Expr> {
     args
 }
 
+// TODO current meta table fetch is not finalized yet
 fn parse_meta(inner: &[TokenIndex], errors: &mut Vec<String>) -> Expr {
     let mut segs: Vec<String> = Vec::new();
     let mut expect_ident = true;
@@ -199,12 +200,12 @@ fn parse_meta(inner: &[TokenIndex], errors: &mut Vec<String>) -> Expr {
         errors.push(String::from(
             "meta expression needs at least two `::`-separated names",
         ));
-        return Expr::Meta(String::new(), String::new());
+        return Expr::MetaAccess(String::new(), String::new());
     }
 
     let meta = segs.pop().unwrap();
     let var = segs.join("::");
-    Expr::Meta(var, meta)
+    Expr::MetaAccess(var, meta)
 }
 
 fn describe(token: &Token) -> String {

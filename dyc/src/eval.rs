@@ -34,11 +34,11 @@ impl Evaluator {
         vars.insert(String::from(TYPE_IDENT), type_type);
 
         let mut i64_type = HashMap::new();
-        i64_type.insert(String::from(TYPE_IDENT), Value::Var(I64_IDENT.into()));
+        i64_type.insert(String::from(TYPE_IDENT), Value::Var(TYPE_IDENT.into()));
         vars.insert(String::from(I64_IDENT), i64_type);
 
         let mut str_type = HashMap::new();
-        str_type.insert(String::from(TYPE_IDENT), Value::Var(STR_IDENT.into()));
+        str_type.insert(String::from(TYPE_IDENT), Value::Var(TYPE_IDENT.into()));
         vars.insert(String::from(STR_IDENT), str_type);
 
         Evaluator { vars }
@@ -96,7 +96,7 @@ impl Evaluator {
             Expr::Int(n) => Ok(Value::Int(*n)),
             Expr::Str(s) => Ok(Value::Str(s.clone())),
             Expr::Var(name) => Ok(Value::Var(name.clone())),
-            Expr::Meta(var, meta) => {
+            Expr::MetaAccess(var, meta) => {
                 let Some(table) = self.vars.get(var) else {
                     return Err(format!("undeclared variable {var} in meta table fetch"));
                 };
@@ -105,6 +105,9 @@ impl Evaluator {
                     Some(value) => Ok(value.clone()),
                     None => Err(format!("empty meta path for {var}")),
                 }
+            }
+            Expr::ExplicitAccess(var, meta, field) => {
+                todo!()
             }
         }
     }
