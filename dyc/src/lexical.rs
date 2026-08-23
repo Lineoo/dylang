@@ -5,6 +5,7 @@ enum Lexer {
     #[default]
     Init,
     Term,
+    Halt,
     Ident(String),
     Number(String),
     Str(String),
@@ -88,7 +89,7 @@ fn consume(
 
         (Some('"'), Lexer::Str(string)) => {
             tokens.push(TokenIndex {
-                token: Token::Str(string.clone()),
+                token: Token::Str(string),
                 line,
                 column,
             });
@@ -99,23 +100,22 @@ fn consume(
             string.push(ch);
             Lexer::Str(string)
         }
-        (Some(ch), Lexer::StrEscape(string)) => {
-            let mut escaped = string.clone();
+        (Some(ch), Lexer::StrEscape(mut string)) => {
             match ch {
-                'n' => escaped.push('\n'),
-                't' => escaped.push('\t'),
-                'r' => escaped.push('\r'),
-                '\\' => escaped.push('\\'),
-                '"' => escaped.push('"'),
+                'n' => string.push('\n'),
+                't' => string.push('\t'),
+                'r' => string.push('\r'),
+                '\\' => string.push('\\'),
+                '"' => string.push('"'),
                 other => {
                     errors.push(format!(
                         "unknown escape sequence `\\{other}` at {line}:{column}"
                     ));
-                    escaped.push('\\');
-                    escaped.push(other);
+                    string.push('\\');
+                    string.push(other);
                 }
             }
-            Lexer::Str(escaped)
+            Lexer::Str(string)
         }
 
         (Some('/'), Lexer::Slash) => Lexer::LineAnnotation,
@@ -132,42 +132,35 @@ fn consume(
         (Some(_), Lexer::LineAnnotation) => Lexer::LineAnnotation,
         (Some(_), Lexer::BlockAnnotation) => Lexer::BlockAnnotation,
 
-        (Some(')'), Lexer::Paren(mut sub, sub_tokens)) => {
-            let mut sub_tokens = sub_tokens;
-            let mut sub_lexer = std::mem::take(sub.as_mut());
-            sub_lexer = consume(&mut sub_tokens, errors, sub_lexer, None, line, column);
-            debug_assert!(matches!(sub_lexer, Lexer::Term));
-            tokens.push(TokenIndex {
-                token: Token::Paren(sub_tokens),
-                line,
-                column,
-            });
-            Lexer::Init
-        }
         (Some(ch), Lexer::Paren(mut sub, mut sub_tokens)) => {
             let mut sub_lexer = std::mem::take(sub.as_mut());
             sub_lexer = consume(&mut sub_tokens, errors, sub_lexer, Some(ch), line, column);
-            *sub = sub_lexer;
-            Lexer::Paren(sub, sub_tokens)
-        }
-
-        (Some('>'), Lexer::Angle(mut sub, sub_tokens)) => {
-            let mut sub_tokens = sub_tokens;
-            let mut sub_lexer = std::mem::take(sub.as_mut());
-            sub_lexer = consume(&mut sub_tokens, errors, sub_lexer, None, line, column);
-            debug_assert!(matches!(sub_lexer, Lexer::Term));
-            tokens.push(TokenIndex {
-                token: Token::Angle(sub_tokens),
-                line,
-                column,
-            });
-            Lexer::Init
+            if let Lexer::Halt = sub_lexer {
+                tokens.push(TokenIndex {
+                    token: Token::Paren(sub_tokens),
+                    line,
+                    column,
+                });
+                Lexer::Init
+            } else {
+                *sub = sub_lexer;
+                Lexer::Paren(sub, sub_tokens)
+            }
         }
         (Some(ch), Lexer::Angle(mut sub, mut sub_tokens)) => {
             let mut sub_lexer = std::mem::take(sub.as_mut());
             sub_lexer = consume(&mut sub_tokens, errors, sub_lexer, Some(ch), line, column);
-            *sub = sub_lexer;
-            Lexer::Angle(sub, sub_tokens)
+            if let Lexer::Halt = sub_lexer {
+                tokens.push(TokenIndex {
+                    token: Token::Angle(sub_tokens),
+                    line,
+                    column,
+                });
+                Lexer::Init
+            } else {
+                *sub = sub_lexer;
+                Lexer::Angle(sub, sub_tokens)
+            }
         }
 
         (Some(ch), Lexer::Init) if ch.is_ascii_whitespace() => Lexer::Init,
@@ -201,6 +194,8 @@ fn consume(
         }
         (Some('('), Lexer::Init) => Lexer::Paren(Box::new(Lexer::Init), Vec::new()),
         (Some('<'), Lexer::Init) => Lexer::Angle(Box::new(Lexer::Init), Vec::new()),
+        (Some(')'), Lexer::Init) => Lexer::Halt,
+        (Some('>'), Lexer::Init) => Lexer::Halt,
         (Some(':'), Lexer::Init) => Lexer::Colon,
         (Some(ch), Lexer::Init) => {
             errors.push(format!("unexpected character `{ch}` at {line}:{column}"));
@@ -224,7 +219,7 @@ fn consume(
             consume(tokens, errors, Lexer::Init, Some(ch), line, column)
         }
 
-        (Some(ch), Lexer::Term) => {
+        (Some(ch), Lexer::Term | Lexer::Halt) => {
             errors.push(format!(
                 "terminated lexer try to consume `{ch}` at {line}:{column}"
             ));
@@ -282,7 +277,7 @@ fn consume(
             errors.push(format!("unclosed angle block at {line}:{column}"));
             Lexer::Term
         }
-        (None, Lexer::LineAnnotation | Lexer::Init | Lexer::Term) => Lexer::Term,
+        (None, Lexer::LineAnnotation | Lexer::Init | Lexer::Term | Lexer::Halt) => Lexer::Term,
     }
 }
 

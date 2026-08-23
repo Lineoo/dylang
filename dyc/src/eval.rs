@@ -1,20 +1,22 @@
 use std::collections::HashMap;
 
-use crate::ast::{Expr, Program, Stmt};
+use crate::ast::{Assign, Expr, Program, Stmt};
 
 const TYPE_IDENT: &str = "type";
 const I64_IDENT: &str = "i64";
 const STR_IDENT: &str = "str";
+const MAP_IDENT: &str = "map";
+const VEC_IDENT: &str = "vec";
 
-#[derive(Debug, Clone)]
+const TYPED_VARIABLE_IDENT: &str = "TypedVariable";
+const TYPED_VARIABLE_FIELD_TYPE: &str = "type";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
-    #[expect(unused)]
-    Int(i64),
-    #[expect(unused)]
+    I64(i64),
     Str(String),
     #[expect(unused)]
     Vec(Vec<Value>),
-    #[expect(unused)]
     Map(HashMap<String, Value>),
     Var(String),
     Nil,
@@ -29,17 +31,11 @@ impl Evaluator {
     pub fn new() -> Self {
         let mut vars = HashMap::new();
 
-        let mut type_type = HashMap::new();
-        type_type.insert(String::from(TYPE_IDENT), Value::Var(TYPE_IDENT.into()));
-        vars.insert(String::from(TYPE_IDENT), type_type);
-
-        let mut i64_type = HashMap::new();
-        i64_type.insert(String::from(TYPE_IDENT), Value::Var(TYPE_IDENT.into()));
-        vars.insert(String::from(I64_IDENT), i64_type);
-
-        let mut str_type = HashMap::new();
-        str_type.insert(String::from(TYPE_IDENT), Value::Var(TYPE_IDENT.into()));
-        vars.insert(String::from(STR_IDENT), str_type);
+        builtin_type(&mut vars, TYPE_IDENT);
+        builtin_type(&mut vars, I64_IDENT);
+        builtin_type(&mut vars, STR_IDENT);
+        builtin_type(&mut vars, VEC_IDENT);
+        builtin_type(&mut vars, MAP_IDENT);
 
         Evaluator { vars }
     }
@@ -56,22 +52,21 @@ impl Evaluator {
         match stmt {
             Stmt::Let(let_stmt) => {
                 self.vars.insert(let_stmt.var.clone(), HashMap::new());
+                if let Some(assign) = &let_stmt.let_assign {
+                    self.eval_assign(assign)?;
+                }
                 if let Some(imp) = &let_stmt.let_impl {
-                    self.eval_stmt(&Stmt::Impl(imp.clone()))?;
+                    self.eval_impl(imp)?;
                 }
 
                 Ok(Value::Nil)
             }
-            Stmt::Assign(_assign) => Ok(Value::Nil),
+            Stmt::Assign(assign) => {
+                self.eval_assign(assign)?;
+                Ok(Value::Nil)
+            }
             Stmt::Impl(imp) => {
-                let v = self.eval_expr(&imp.expr)?;
-                let k = value_type(&v);
-                let Some(tables) = self.vars.get_mut(&imp.var) else {
-                    return Err(format!("undeclared variable {}", imp.var));
-                };
-
-                tables.insert(k, v);
-
+                self.eval_impl(imp)?;
                 Ok(Value::Nil)
             }
             Stmt::Call(_call) => Ok(Value::Nil),
@@ -91,12 +86,47 @@ impl Evaluator {
         }
     }
 
+    fn eval_impl(&mut self, imp: &Assign) -> Result<(), String> {
+        let value = self.eval_expr(&imp.expr)?;
+        let type_name = value_type(&value);
+
+        let Some(tables) = self.vars.get_mut(&imp.var) else {
+            return Err(format!("undeclared variable {}", imp.var));
+        };
+
+        tables.insert(type_name, value);
+
+        Ok(())
+    }
+
+    // Assigning a value stores it under its type key and auto-implements the
+    // concrete `TypedVariable` meta table as a `Value::Map({ type: <type> })`
+    // stored directly in the variable's meta table.
+    fn eval_assign(&mut self, assign: &Assign) -> Result<(), String> {
+        let value = self.eval_expr(&assign.expr)?;
+        let type_name = value_type(&value);
+
+        let Some(tables) = self.vars.get_mut(&assign.var) else {
+            return Err(format!("undeclared variable {}", assign.var));
+        };
+
+        let mut typed_table = HashMap::new();
+        typed_table.insert(
+            String::from(TYPED_VARIABLE_FIELD_TYPE),
+            Value::Var(type_name.clone()),
+        );
+
+        tables.insert(String::from(TYPED_VARIABLE_IDENT), Value::Map(typed_table));
+
+        Ok(())
+    }
+
     fn eval_expr(&mut self, expr: &Expr) -> Result<Value, String> {
         match expr {
-            Expr::Int(n) => Ok(Value::Int(*n)),
+            Expr::Int(n) => Ok(Value::I64(*n)),
             Expr::Str(s) => Ok(Value::Str(s.clone())),
             Expr::Var(name) => Ok(Value::Var(name.clone())),
-            Expr::MetaAccess(var, meta) => {
+            Expr::MetaTabelAccess(var, meta) => {
                 let Some(table) = self.vars.get(var) else {
                     return Err(format!("undeclared variable {var} in meta table fetch"));
                 };
@@ -106,50 +136,54 @@ impl Evaluator {
                     None => Err(format!("empty meta path for {var}")),
                 }
             }
-            Expr::ExplicitAccess(var, meta, field) => {
-                let base = self.eval_expr(var)?;
-                let Value::Var(name) = base else {
-                    return Err(format!(
-                        "explicit meta access base must resolve to a symbol, got {base:?}"
-                    ));
-                };
-
-                let Some(table) = self.vars.get(&name) else {
-                    return Err(format!(
-                        "undeclared variable {name} in explicit meta table fetch"
-                    ));
-                };
-
-                match table.get(meta) {
-                    Some(value) => {
-                        if field.is_empty() {
-                            Ok(value.clone())
-                        } else {
-                            let Value::Var(sub) = value else {
-                                return Err(format!(
-                                    "explicit meta access {meta} must resolve to a symbol, got {value:?}"
-                                ));
-                            };
-                            match self.vars.get(sub).and_then(|t| t.get(field)) {
-                                Some(v) => Ok(v.clone()),
-                                None => Err(format!("empty meta path for {sub}")),
-                            }
-                        }
-                    }
-                    None => Err(format!("empty meta path for {name}")),
+            Expr::ImplicitAccess(_expr, _meta) => todo!(),
+            Expr::ExplicitAccess(base, meta, field) => {
+                let base_value = self.eval_expr(base)?;
+                let value = self.lookup_member(&base_value, meta)?;
+                if field.is_empty() {
+                    Ok(value)
+                } else {
+                    self.lookup_member(&value, field)
                 }
             }
         }
     }
+
+    // `Z` in `<X::Y>::Z` is looked up inside the resolved value: a `Value::Map`
+    // is a concrete meta table (key lookup); a `Value::Var` is a symbol, an
+    // implicit jump into that symbol's meta table; a `Value::Vec` would index
+    // (syntax TBD, stub); other values are unsupported.
+    fn lookup_member(&self, value: &Value, member: &str) -> Result<Value, String> {
+        match value {
+            Value::Map(map) => match map.get(member) {
+                Some(v) => Ok(v.clone()),
+                None => Err(format!("empty meta path for {value:?}")),
+            },
+            Value::Var(name) => match self.vars.get(name).and_then(|t| t.get(member)) {
+                Some(v) => Ok(v.clone()),
+                None => Err(format!("empty meta path for {name}")),
+            },
+            Value::Vec(_) => Err(String::from(
+                "index access on `Vec` in meta path is not implemented yet",
+            )),
+            other => Err(format!("meta access not supported on {other:?}")),
+        }
+    }
+}
+
+fn builtin_type(vars: &mut HashMap<String, HashMap<String, Value>>, ident: &'static str) {
+    let mut builtin_type = HashMap::new();
+    builtin_type.insert(String::from(TYPE_IDENT), Value::Var(TYPE_IDENT.into()));
+    vars.insert(String::from(ident), builtin_type);
 }
 
 fn value_type(value: &Value) -> String {
     match value {
-        Value::Int(_) => I64_IDENT.into(),
+        Value::I64(_) => I64_IDENT.into(),
         Value::Str(_) => STR_IDENT.into(),
-        Value::Vec(_) => todo!(),
-        Value::Map(_) => todo!(),
-        Value::Var(name) => name.clone(),
+        Value::Vec(_) => VEC_IDENT.into(),
+        Value::Map(_) => MAP_IDENT.into(),
+        Value::Var(_) => TYPE_IDENT.into(),
         Value::Nil => todo!(),
     }
 }

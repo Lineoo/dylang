@@ -29,7 +29,16 @@ fn main() {
 
 fn run(src: &str) -> Result<(), String> {
     let tokens = lexical::tokenize(src)?;
-    let program = syntax::parse(&tokens)?;
+
+    if option_env!("BUMP_TOKENS").is_some() {
+        println!("{tokens:?}");
+    }
+
+    let program = syntax::parse(tokens)?;
+
+    if option_env!("BUMP_AST").is_some() {
+        println!("{program:?}");
+    }
 
     let mut evaluator = eval::Evaluator::new();
     evaluator.eval(&program)?;

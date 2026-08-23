@@ -29,14 +29,14 @@ pub enum Expr {
     Int(i64),
     Str(String),
     Var(String),
-    MetaAccess(String, String),
+    MetaTabelAccess(String, String),
+    ImplicitAccess(Box<Expr>, String),
     ExplicitAccess(Box<Expr>, String, String),
 }
 
 #[derive(Debug, Clone)]
 pub struct Let {
     pub var: String,
-    #[expect(unused)]
     pub let_assign: Option<Assign>,
     pub let_impl: Option<Assign>,
 }
