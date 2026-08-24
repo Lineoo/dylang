@@ -29,9 +29,8 @@ pub enum Expr {
     Int(i64),
     Str(String),
     Var(String),
-    MetaTabelAccess(String, String),
-    ImplicitAccess(Box<Expr>, String),
-    ExplicitAccess(Box<Expr>, String, String),
+    MetaTabelAccess(Box<Expr>, String),
+    MetaAccess(Box<Expr>, String),
 }
 
 #[derive(Debug, Clone)]

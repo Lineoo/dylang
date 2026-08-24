@@ -36,9 +36,23 @@ println("Hello, runtime!");
 // `X(Y)::Z` 符号 X 显式指定在元表 Y 内跳转到 Z 成员
 // `X(Y)::Z(type)` 跳转 Z 成员的 type 元表
 
+// `X` 值（符号）
+// `X::<Y>` 值          表达式(符号) 元表跳转   符号
+// `X::Z` 值            表达式::符号 获取   符号 -> 隐式获取
+// `X(Y)::Z` 值         表达式::符号 获取   表   -> 获取
+// `(X(Y)::Z)::A` 值    表达式::符号 获取   表   -> 获取
+// X, Y 来自 当前范围，Z 来自 元表范围
+
+// `X` 值（符号）
+// `X(Y)` 值            表达式(符号) 元表跳转   符号
+// `X::Z` 值            表达式::符号 获取   符号 -> 隐式获取
+// `X(Y)::Z` 值         表达式::符号 获取   表   -> 获取
+// `(X(Y)::Z)::A` 值    表达式::符号 获取   表   -> 获取
+// X, Y 来自 当前范围，Z 来自 元表范围
+
 let pi100 = 314 impl 32;
+println::(pi100::type, i64); // 都输出 Var(i64)
 println::(<pi100::TypedVariable>::type, i64); // 都输出 Var(i64)
-// println::(<<pi100::TypedVariable>::type::type>, <i64::type>); // 都输出 Var(type)
 println::(<pi100::i64>, 32);
 
 // let ddd impl <pi100::i64>;

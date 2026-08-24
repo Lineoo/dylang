@@ -99,9 +99,6 @@ impl Evaluator {
         Ok(())
     }
 
-    // Assigning a value stores it under its type key and auto-implements the
-    // concrete `TypedVariable` meta table as a `Value::Map({ type: <type> })`
-    // stored directly in the variable's meta table.
     fn eval_assign(&mut self, assign: &Assign) -> Result<(), String> {
         let value = self.eval_expr(&assign.expr)?;
         let type_name = value_type(&value);
@@ -126,8 +123,16 @@ impl Evaluator {
             Expr::Int(n) => Ok(Value::I64(*n)),
             Expr::Str(s) => Ok(Value::Str(s.clone())),
             Expr::Var(name) => Ok(Value::Var(name.clone())),
-            Expr::MetaTabelAccess(var, meta) => {
-                let Some(table) = self.vars.get(var) else {
+            Expr::MetaTabelAccess(expr, meta) => {
+                let value = self.eval_expr(expr)?;
+
+                let Value::Var(var) = value else {
+                    return Err(format!(
+                        "variable {value:?} is invalid for meta table fetch"
+                    ));
+                };
+
+                let Some(table) = self.vars.get(&var) else {
                     return Err(format!("undeclared variable {var} in meta table fetch"));
                 };
 
@@ -136,33 +141,49 @@ impl Evaluator {
                     None => Err(format!("empty meta path for {var}")),
                 }
             }
-            Expr::ImplicitAccess(_expr, _meta) => todo!(),
-            Expr::ExplicitAccess(base, meta, field) => {
+            Expr::MetaAccess(base, ident) => {
                 let base_value = self.eval_expr(base)?;
-                let value = self.lookup_member(&base_value, meta)?;
-                if field.is_empty() {
-                    Ok(value)
-                } else {
-                    self.lookup_member(&value, field)
-                }
+                let value = self.lookup_member(&base_value, ident)?;
+                Ok(value)
             }
         }
     }
 
-    // `Z` in `<X::Y>::Z` is looked up inside the resolved value: a `Value::Map`
-    // is a concrete meta table (key lookup); a `Value::Var` is a symbol, an
-    // implicit jump into that symbol's meta table; a `Value::Vec` would index
-    // (syntax TBD, stub); other values are unsupported.
     fn lookup_member(&self, value: &Value, member: &str) -> Result<Value, String> {
         match value {
             Value::Map(map) => match map.get(member) {
                 Some(v) => Ok(v.clone()),
                 None => Err(format!("empty meta path for {value:?}")),
             },
-            Value::Var(name) => match self.vars.get(name).and_then(|t| t.get(member)) {
-                Some(v) => Ok(v.clone()),
-                None => Err(format!("empty meta path for {name}")),
-            },
+            Value::Var(name) => {
+                let Some(tables) = self.vars.get(name) else {
+                    return Err(format!("undeclared variable {name} in meta access"));
+                };
+
+                let mut candidates = Vec::new();
+                for (table_type, table_value) in tables {
+                    match table_value {
+                        Value::Map(map) => {
+                            if let Some(field) = map.get(member) {
+                                candidates.push((table_type, field));
+                            }
+                        }
+                        Value::Vec(_) => todo!(),
+                        // skip other types
+                        _ => (),
+                    }
+                }
+
+                if candidates.len() < 1 {
+                    Err(format!("no variable {member} found in {name}"))
+                } else if candidates.len() > 1 {
+                    Err(format!(
+                        "ambiguous candidates {candidates:?} for variable {member} in {name}"
+                    ))
+                } else {
+                    Ok(candidates[0].1.clone())
+                }
+            }
             Value::Vec(_) => Err(String::from(
                 "index access on `Vec` in meta path is not implemented yet",
             )),

@@ -131,7 +131,7 @@ fn consume(
         (t, p) => {
             errors.push(format!(
                 "unexpected {} at {}:{}",
-                describe(&t),
+                t.describe(),
                 token.line,
                 token.column
             ));
@@ -179,7 +179,7 @@ fn parse_list(tokens: Vec<TokenIndex>, _errors: &mut Vec<String>) -> Vec<Vec<Tok
 enum ExprParser {
     Init,
     Left(Expr),
-    Meta(Expr),
+    LeftColonColon(Expr),
 }
 
 fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
@@ -200,7 +200,7 @@ fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
                         if let Some(token) = iter.next()
                             && let Token::Ident(meta) = token.token
                         {
-                            ExprParser::Left(Expr::MetaTabelAccess(var, meta))
+                            ExprParser::Left(Expr::MetaTabelAccess(Box::new(Expr::Var(var)), meta))
                         } else {
                             errors.push(format!(
                                 "expect meta ident of {var} in {}:{}",
@@ -228,19 +228,15 @@ fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
                 ExprParser::Init
             }
 
-            (Token::ColonColon, ExprParser::Left(expr)) => ExprParser::Meta(expr),
-
-            (Token::Ident(ident), ExprParser::Meta(expr)) => match expr {
-                Expr::MetaTabelAccess(var, meta) => {
-                    ExprParser::Left(Expr::ExplicitAccess(Box::new(Expr::Var(var)), meta, ident))
-                }
-                _ => ExprParser::Left(Expr::ImplicitAccess(Box::new(expr), ident)),
-            },
+            (Token::ColonColon, ExprParser::Left(expr)) => ExprParser::LeftColonColon(expr),
+            (Token::Ident(ident), ExprParser::LeftColonColon(expr)) => {
+                ExprParser::Left(Expr::MetaAccess(Box::new(expr), ident))
+            }
 
             (t, p) => {
                 errors.push(format!(
                     "unexpected {} at {}:{}",
-                    describe(&t),
+                    t.describe(),
                     token.line,
                     token.column
                 ));
@@ -256,22 +252,5 @@ fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
             // FIXME nil
             Expr::Var("nil".into())
         }
-    }
-}
-
-fn describe(token: &Token) -> String {
-    match token {
-        Token::Ident(name) => format!("identifier `{name}`"),
-        Token::Int(n) => format!("integer `{n}`"),
-        Token::Str(s) => format!("string `{s}`"),
-        Token::Let => "keyword `let`".to_string(),
-        Token::Impl => "keyword `impl`".to_string(),
-        Token::Semicolon => "`;`".to_string(),
-        Token::Comma => "`,`".to_string(),
-        Token::ColonColon => "`::`".to_string(),
-        Token::Colon => "`:`".to_string(),
-        Token::Paren(_) => "`(...)`".to_string(),
-        Token::Angle(_) => "`<...>`".to_string(),
-        Token::Eq => "`=`".to_string(),
     }
 }
