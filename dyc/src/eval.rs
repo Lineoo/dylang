@@ -52,11 +52,8 @@ impl Evaluator {
         match stmt {
             Stmt::Let(let_stmt) => {
                 self.vars.insert(let_stmt.var.clone(), HashMap::new());
-                if let Some(assign) = &let_stmt.let_assign {
+                if let Some(assign) = &let_stmt.assign {
                     self.eval_assign(assign)?;
-                }
-                if let Some(imp) = &let_stmt.let_impl {
-                    self.eval_impl(imp)?;
                 }
 
                 Ok(Value::Nil)
@@ -78,6 +75,14 @@ impl Evaluator {
                             print!("{:?} ", v);
                         }
                         print!("\n");
+                    }
+                    "assert_eq" => {
+                        if let (Some(left), Some(right)) = (call.args.get(0), call.args.get(1)) {
+                            let (left, right) = (self.eval_expr(left)?, self.eval_expr(right)?);
+                            if left != right {}
+                        } else {
+                            return Err(String::from("`assert_qe` expects 2 arguments"));
+                        }
                     }
                     _ => {}
                 }
@@ -187,6 +192,10 @@ impl Evaluator {
             Value::Vec(_) => Err(String::from(
                 "index access on `Vec` in meta path is not implemented yet",
             )),
+            Value::I64(_) => match member {
+                "type" => Ok(Value::Var(I64_IDENT.into())),
+                other => Err(format!("meta access not supported on {other:?}")),
+            },
             other => Err(format!("meta access not supported on {other:?}")),
         }
     }
@@ -194,7 +203,12 @@ impl Evaluator {
 
 fn builtin_type(vars: &mut HashMap<String, HashMap<String, Value>>, ident: &'static str) {
     let mut builtin_type = HashMap::new();
-    builtin_type.insert(String::from(TYPE_IDENT), Value::Var(TYPE_IDENT.into()));
+    let mut typed_table = HashMap::new();
+    typed_table.insert(
+        String::from(TYPED_VARIABLE_FIELD_TYPE),
+        Value::Var(TYPE_IDENT.into()),
+    );
+    builtin_type.insert(String::from(TYPED_VARIABLE_IDENT), Value::Map(typed_table));
     vars.insert(String::from(ident), builtin_type);
 }
 

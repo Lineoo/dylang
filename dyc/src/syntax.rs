@@ -5,10 +5,7 @@ enum Parser {
     Init,
     Let,
     LetVar(String),
-    LetEq(String),
-    LetEqExpr(String, Expr),
-    LetImpl(String, Option<Expr>),
-    LetImplExpr(String, Option<Expr>, Expr),
+    LetVarAssign(String, Vec<TokenIndex>),
     Var(String),
     Eq(String),
     EqExpr(String, Expr),
@@ -19,24 +16,19 @@ enum Parser {
     Call(String, Vec<Expr>),
 }
 
-pub fn parse(tokens: Vec<TokenIndex>) -> Result<Program, String> {
+pub fn parse(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Program {
     let mut program = Program { stmts: Vec::new() };
-    let mut errors: Vec<String> = Vec::new();
     let mut parser = Parser::Init;
 
     for token in tokens {
-        parser = consume(&mut program, &mut errors, parser, token)
+        parser = consume(&mut program, errors, parser, token)
     }
 
     if !matches!(parser, Parser::Init) {
-        return Err(String::from("unexpected end of file"));
+        errors.push(String::from("unexpected end of file"));
     }
 
-    if errors.is_empty() {
-        Ok(program)
-    } else {
-        Err(errors.join("\n"))
-    }
+    program
 }
 
 fn consume(
@@ -49,47 +41,31 @@ fn consume(
         (Token::Let, Parser::Init) => Parser::Let,
         (Token::Ident(name), Parser::Init) => Parser::Var(name),
         (Token::Ident(name), Parser::Let) => Parser::LetVar(name),
-        (Token::Eq, Parser::LetVar(name)) => Parser::LetEq(name),
-        (Token::Impl, Parser::LetVar(name)) => Parser::LetImpl(name, None),
+        (Token::Eq, Parser::LetVar(name)) => Parser::LetVarAssign(name, Vec::new()),
         (Token::Semicolon, Parser::LetVar(name)) => {
             program.stmts.push(Stmt::Let(Let {
                 var: name,
-                let_assign: None,
-                let_impl: None,
+                assign: None,
             }));
             Parser::Init
         }
-        (Token::Int(n), Parser::LetEq(name)) => Parser::LetEqExpr(name, Expr::Int(n)),
-        (Token::Str(s), Parser::LetEq(name)) => Parser::LetEqExpr(name, Expr::Str(s)),
-        (Token::Impl, Parser::LetEqExpr(name, expr)) => Parser::LetImpl(name, Some(expr)),
-        (Token::Semicolon, Parser::LetEqExpr(var, expr)) => {
+        (Token::Semicolon, Parser::LetVarAssign(name, expr)) => {
             program.stmts.push(Stmt::Let(Let {
-                var: var.clone(),
-                let_assign: Some(Assign { var, expr }),
-                let_impl: None,
+                var: name.clone(),
+                assign: Some(Assign {
+                    var: name,
+                    expr: parse_expr(expr, errors),
+                }),
             }));
             Parser::Init
         }
-        (Token::Int(n), Parser::LetImpl(name, assign)) => {
-            Parser::LetImplExpr(name, assign, Expr::Int(n))
-        }
-        (Token::Str(s), Parser::LetImpl(name, assign)) => {
-            Parser::LetImplExpr(name, assign, Expr::Str(s))
-        }
-        // TODO wrong here
-        (Token::Semicolon, Parser::LetImplExpr(var, assign, expr)) => {
-            program.stmts.push(Stmt::Let(Let {
-                let_assign: assign.map(|e| Assign {
-                    var: var.clone(),
-                    expr: e,
-                }),
-                let_impl: Some(Assign {
-                    var: var.clone(),
-                    expr,
-                }),
-                var,
-            }));
-            Parser::Init
+        (t, Parser::LetVarAssign(name, mut expr)) => {
+            expr.push(TokenIndex {
+                token: t,
+                line: token.line,
+                column: token.column,
+            });
+            Parser::LetVarAssign(name, expr)
         }
         (Token::Eq, Parser::Var(name)) => Parser::Eq(name),
         (Token::Impl, Parser::Var(name)) => Parser::Impl(name),
@@ -238,8 +214,12 @@ fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
 
     match parser {
         ExprParser::Left(expr) => expr,
-        _ => {
+        ExprParser::LeftColonColon(expr) => {
             errors.push(String::from("unexpected expr truncate"));
+            expr
+        }
+        ExprParser::Init => {
+            errors.push(String::from("expect expr"));
             // FIXME nil
             Expr::Var("nil".into())
         }

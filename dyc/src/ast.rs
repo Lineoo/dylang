@@ -36,8 +36,7 @@ pub enum Expr {
 #[derive(Debug, Clone)]
 pub struct Let {
     pub var: String,
-    pub let_assign: Option<Assign>,
-    pub let_impl: Option<Assign>,
+    pub assign: Option<Assign>,
 }
 
 #[derive(Debug, Clone)]

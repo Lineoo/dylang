@@ -1,19 +1,19 @@
 // 编译器阶段调用
 println::("Hello, evaluator!");
 
-let content impl "Hello, world!";
+let content;
+content impl "Hello, world!";
 content impl 3;
-println::(content);
 
 let foo;
-let foo impl 31;
+foo impl 31;
 
 // 打印字符串表
-println::(content::<str>);
-println::(content::<i64>,);
+assert_eq::(content::<str>, "Hello, world!");
+assert_eq::(content::<i64>, 3);
 
 // 类型链
-println::(content::<i64>, foo::<i64>, i64::<type>, type::<type>, foo);
+assert_eq::(i64::type, type::type);
 
 // 运行时调用
 println("Hello, runtime!");
@@ -31,9 +31,12 @@ println("Hello, runtime!");
 // `X::<Y>::Z::A` 值    表达式::符号   访问     表   -> 获取
 // X, Y 来自 当前范围，Z 来自 元表范围
 
-let pi100 = 314 impl 32;
-println::(pi100::type, i64); // 都输出 Var(i64)
-println::(pi100::<TypedVariable>::type, i64); // 都输出 Var(i64)
-println::(pi100::<i64>, 32);
+let pi100 = 314;
+pi100 impl 32;
+assert_eq::(pi100::type, i64);
+assert_eq::(pi100::<TypedVariable>::type, i64);
+assert_eq::(pi100::<TypedVariable>::type::type, i64::type);
+assert_eq::(pi100::<i64>, 32);
 
-// let ddd impl <pi100::i64>;
+let shotl = pi100::<i64>;
+assert_eq::(shotl::type, i64);

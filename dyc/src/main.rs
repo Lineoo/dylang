@@ -21,26 +21,34 @@ fn main() {
         }
     };
 
-    if let Err(err) = run(&src) {
-        eprintln!("error: {err}");
-        process::exit(1);
-    }
+    run(&src);
 }
 
-fn run(src: &str) -> Result<(), String> {
-    let tokens = lexical::tokenize(src)?;
+fn run(src: &str) -> () {
+    let mut errors = Vec::new();
 
-    if option_env!("BUMP_TOKENS").is_some() {
-        println!("{tokens:?}");
+    let tokens = lexical::tokenize(src, &mut errors);
+
+    if !errors.is_empty() {
+        println!("{tokens:?}\n");
+        println!("tokenizer error:");
+        for error in &errors {
+            println!("{error}");
+        }
+        process::exit(1);
     }
 
-    let program = syntax::parse(tokens)?;
+    let program = syntax::parse(tokens, &mut errors);
 
-    if option_env!("BUMP_AST").is_some() {
-        println!("{program:?}");
+    if !errors.is_empty() {
+        println!("{program:?}\n");
+        println!("syntax error:");
+        for error in &errors {
+            println!("{error}");
+        }
+        process::exit(1);
     }
 
     let mut evaluator = eval::Evaluator::new();
-    evaluator.eval(&program)?;
-    Ok(())
+    evaluator.eval(&program).unwrap();
 }

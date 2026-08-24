@@ -19,9 +19,8 @@ enum Lexer {
     BlockAnnotationEnd,
 }
 
-pub fn tokenize(src: &str) -> Result<Vec<TokenIndex>, String> {
+pub fn tokenize(src: &str, errors: &mut Vec<String>) -> Vec<TokenIndex> {
     let mut tokens: Vec<TokenIndex> = Vec::new();
-    let mut errors: Vec<String> = Vec::new();
     let mut lexer: Lexer = Lexer::Init;
     let mut line: usize = 1;
     let mut column: usize = 0;
@@ -33,16 +32,12 @@ pub fn tokenize(src: &str) -> Result<Vec<TokenIndex>, String> {
         }
         column += 1;
 
-        lexer = consume(&mut tokens, &mut errors, lexer, Some(ch), line, column);
+        lexer = consume(&mut tokens, errors, lexer, Some(ch), line, column);
     }
 
-    consume(&mut tokens, &mut errors, lexer, None, line, column);
+    consume(&mut tokens, errors, lexer, None, line, column);
 
-    if errors.is_empty() {
-        Ok(tokens)
-    } else {
-        Err(errors.join("\n"))
-    }
+    tokens
 }
 
 fn consume(
