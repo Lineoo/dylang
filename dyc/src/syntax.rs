@@ -189,36 +189,12 @@ fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
             (Token::Ident(name), ExprParser::Init) => ExprParser::Left(Expr::Var(name)),
             (Token::Int(n), ExprParser::Init) => ExprParser::Left(Expr::Int(n)),
             (Token::Str(s), ExprParser::Init) => ExprParser::Left(Expr::Str(s)),
-            (Token::Angle(sub), ExprParser::Init) => {
-                let mut iter = sub.into_iter();
-                if let Some(token) = iter.next()
-                    && let Token::Ident(var) = token.token
-                {
-                    if let Some(token) = iter.next()
-                        && let Token::ColonColon = token.token
-                    {
-                        if let Some(token) = iter.next()
-                            && let Token::Ident(meta) = token.token
-                        {
-                            ExprParser::Left(Expr::MetaTabelAccess(Box::new(Expr::Var(var)), meta))
-                        } else {
-                            errors.push(format!(
-                                "expect meta ident of {var} in {}:{}",
-                                token.line, token.column
-                            ));
-                            ExprParser::Init
-                        }
-                    } else {
-                        errors.push(format!(
-                            "expect :: after {var} in {}:{}",
-                            token.line, token.column
-                        ));
-                        ExprParser::Init
-                    }
-                } else {
-                    errors.push(format!("expect ident in {}:{}", token.line, token.column));
-                    ExprParser::Init
-                }
+            (Token::Angle(_), ExprParser::Init) => {
+                errors.push(format!(
+                    "unexpected meta table access at expression start {}:{}",
+                    token.line, token.column
+                ));
+                ExprParser::Init
             }
             (t, ExprParser::Init) => {
                 errors.push(format!(
@@ -231,6 +207,21 @@ fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
             (Token::ColonColon, ExprParser::Left(expr)) => ExprParser::LeftColonColon(expr),
             (Token::Ident(ident), ExprParser::LeftColonColon(expr)) => {
                 ExprParser::Left(Expr::MetaAccess(Box::new(expr), ident))
+            }
+            (Token::Angle(tokens), ExprParser::LeftColonColon(expr)) => {
+                let mut iter = tokens.into_iter();
+                if let Some(token) = iter.next()
+                    && let Token::Ident(ident) = token.token
+                {
+                    if iter.next().is_some() {
+                        errors.push(format!("unexpect token after ident"));
+                    }
+
+                    ExprParser::Left(Expr::MetaTabelAccess(Box::new(expr), ident))
+                } else {
+                    errors.push(format!("expect ident"));
+                    ExprParser::Left(expr)
+                }
             }
 
             (t, p) => {
