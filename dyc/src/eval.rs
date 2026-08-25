@@ -66,28 +66,7 @@ impl Evaluator {
                 self.eval_impl(imp)?;
                 Ok(Value::Nil)
             }
-            Stmt::Call(_call) => Ok(Value::Nil),
-            Stmt::Eval(call) => {
-                match &call.var[..] {
-                    "println" => {
-                        for arg in &call.args {
-                            let v = self.eval_expr(arg)?;
-                            print!("{:?} ", v);
-                        }
-                        print!("\n");
-                    }
-                    "assert_eq" => {
-                        if let (Some(left), Some(right)) = (call.args.get(0), call.args.get(1)) {
-                            let (left, right) = (self.eval_expr(left)?, self.eval_expr(right)?);
-                            if left != right {}
-                        } else {
-                            return Err(String::from("`assert_qe` expects 2 arguments"));
-                        }
-                    }
-                    _ => {}
-                }
-                Ok(Value::Nil)
-            }
+            Stmt::Expr(expr) => self.eval_expr(expr),
         }
     }
 
@@ -150,6 +129,47 @@ impl Evaluator {
                 let base_value = self.eval_expr(base)?;
                 let value = self.lookup_member(&base_value, ident)?;
                 Ok(value)
+            }
+            Expr::Block(stmts, expr) => {
+                for stmt in stmts {
+                    self.eval_stmt(stmt)?;
+                }
+
+                if let Some(expr) = expr {
+                    self.eval_expr(expr)
+                } else {
+                    Ok(Value::Nil)
+                }
+            }
+            Expr::Call(_base, _call) => Ok(Value::Nil),
+            Expr::Eval(base, call) => {
+                match base.as_ref() {
+                    Expr::Var(var) => match &var[..] {
+                        "println" => {
+                            for arg in &call.args {
+                                let v = self.eval_expr(arg)?;
+                                print!("{:?} ", v);
+                            }
+                            print!("\n");
+                        }
+                        "assert_eq" => {
+                            if let (Some(left), Some(right)) = (call.args.get(0), call.args.get(1))
+                            {
+                                let (left, right) = (self.eval_expr(left)?, self.eval_expr(right)?);
+                                if left != right {
+                                    return Err(format!(
+                                        "`assert_qe` does not satisfied:\n  left: {left:?}\n right: {right:?}"
+                                    ));
+                                }
+                            } else {
+                                return Err(String::from("`assert_qe` expects 2 arguments"));
+                            }
+                        }
+                        _ => {}
+                    },
+                    _ => {}
+                }
+                Ok(Value::Nil)
             }
         }
     }

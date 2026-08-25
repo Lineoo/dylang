@@ -5,15 +5,10 @@ enum Parser {
     Init,
     Let,
     LetVar(String),
-    LetVarAssign(String, Vec<TokenIndex>),
-    Var(String),
-    Eq(String),
-    EqExpr(String, Expr),
-    Impl(String),
-    ImplExpr(String, Expr),
-    EvalHead(String),
-    Eval(String, Vec<Expr>),
-    Call(String, Vec<Expr>),
+    LetVarExpr(String, Vec<TokenIndex>),
+    ExprAssignExpr(String, Vec<TokenIndex>),
+    ExprImplExpr(String, Vec<TokenIndex>),
+    Expr(Vec<TokenIndex>),
 }
 
 pub fn parse(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Program {
@@ -37,19 +32,47 @@ fn consume(
     parser: Parser,
     token: TokenIndex,
 ) -> Parser {
-    match (token.token, parser) {
-        (Token::Let, Parser::Init) => Parser::Let,
-        (Token::Ident(name), Parser::Init) => Parser::Var(name),
-        (Token::Ident(name), Parser::Let) => Parser::LetVar(name),
-        (Token::Eq, Parser::LetVar(name)) => Parser::LetVarAssign(name, Vec::new()),
-        (Token::Semicolon, Parser::LetVar(name)) => {
-            program.stmts.push(Stmt::Let(Let {
-                var: name,
-                assign: None,
-            }));
+    match (parser, token.token) {
+        (Parser::Init, Token::Let) => Parser::Let,
+        (Parser::Init, Token::Ident(name)) => Parser::Expr(vec![TokenIndex {
+            token: Token::Ident(name),
+            line: token.line,
+            column: token.column,
+        }]),
+
+        (Parser::Expr(expr), Token::Eq) => {
+            let expr = parse_expr(expr, errors);
+            if let Expr::Var(lval) = expr {
+                Parser::ExprAssignExpr(lval, Vec::new())
+            } else {
+                errors.push("only support variable as left value".into());
+                Parser::Init
+            }
+        }
+        (Parser::Expr(expr), Token::Impl) => {
+            let expr = parse_expr(expr, errors);
+            if let Expr::Var(lval) = expr {
+                Parser::ExprImplExpr(lval, Vec::new())
+            } else {
+                errors.push("only support variable as impl value".into());
+                Parser::Init
+            }
+        }
+        (Parser::Expr(expr), Token::Semicolon) => {
+            let expr = parse_expr(expr, errors);
+            program.stmts.push(Stmt::Expr(expr));
             Parser::Init
         }
-        (Token::Semicolon, Parser::LetVarAssign(name, expr)) => {
+        (Parser::Expr(mut expr), t) => {
+            expr.push(TokenIndex {
+                token: t,
+                line: token.line,
+                column: token.column,
+            });
+            Parser::Expr(expr)
+        }
+
+        (Parser::LetVarExpr(name, expr), Token::Semicolon) => {
             program.stmts.push(Stmt::Let(Let {
                 var: name.clone(),
                 assign: Some(Assign {
@@ -59,52 +82,55 @@ fn consume(
             }));
             Parser::Init
         }
-        (t, Parser::LetVarAssign(name, mut expr)) => {
+        (Parser::LetVarExpr(name, mut expr), t) => {
             expr.push(TokenIndex {
                 token: t,
                 line: token.line,
                 column: token.column,
             });
-            Parser::LetVarAssign(name, expr)
+            Parser::LetVarExpr(name, expr)
         }
-        (Token::Eq, Parser::Var(name)) => Parser::Eq(name),
-        (Token::Impl, Parser::Var(name)) => Parser::Impl(name),
-        (Token::ColonColon, Parser::Var(name)) => Parser::EvalHead(name),
-        (Token::Paren(tokens), Parser::Var(name)) => {
-            let mut args = Vec::new();
-            for arg in parse_list(tokens, errors) {
-                args.push(parse_expr(arg, errors));
-            }
-            Parser::Call(name, args)
-        }
-        (Token::Paren(tokens), Parser::EvalHead(var)) => {
-            let mut args = Vec::new();
-            for arg in parse_list(tokens, errors) {
-                args.push(parse_expr(arg, errors));
-            }
-            Parser::Eval(var, args)
-        }
-        (Token::Semicolon, Parser::Call(var, args)) => {
-            program.stmts.push(Stmt::Call(Call { var, args }));
+
+        (Parser::LetVar(name), Token::Eq) => Parser::LetVarExpr(name, Vec::new()),
+        (Parser::LetVar(name), Token::Semicolon) => {
+            program.stmts.push(Stmt::Let(Let {
+                var: name,
+                assign: None,
+            }));
             Parser::Init
         }
-        (Token::Semicolon, Parser::Eval(var, args)) => {
-            program.stmts.push(Stmt::Eval(Call { var, args }));
-            Parser::Init
-        }
-        (Token::Int(n), Parser::Eq(name)) => Parser::EqExpr(name, Expr::Int(n)),
-        (Token::Str(s), Parser::Eq(name)) => Parser::EqExpr(name, Expr::Str(s.clone())),
-        (Token::Semicolon, Parser::EqExpr(var, expr)) => {
+
+        (Parser::Let, Token::Ident(name)) => Parser::LetVar(name),
+
+        (Parser::ExprAssignExpr(var, expr), Token::Semicolon) => {
+            let expr = parse_expr(expr, errors);
             program.stmts.push(Stmt::Assign(Assign { var, expr }));
             Parser::Init
         }
-        (Token::Int(n), Parser::Impl(name)) => Parser::ImplExpr(name, Expr::Int(n)),
-        (Token::Str(s), Parser::Impl(name)) => Parser::ImplExpr(name, Expr::Str(s.clone())),
-        (Token::Semicolon, Parser::ImplExpr(var, expr)) => {
+        (Parser::ExprAssignExpr(name, mut expr), t) => {
+            expr.push(TokenIndex {
+                token: t,
+                line: token.line,
+                column: token.column,
+            });
+            Parser::ExprAssignExpr(name, expr)
+        }
+
+        (Parser::ExprImplExpr(var, expr), Token::Semicolon) => {
+            let expr = parse_expr(expr, errors);
             program.stmts.push(Stmt::Impl(Assign { var, expr }));
             Parser::Init
         }
-        (t, p) => {
+        (Parser::ExprImplExpr(name, mut expr), t) => {
+            expr.push(TokenIndex {
+                token: t,
+                line: token.line,
+                column: token.column,
+            });
+            Parser::ExprImplExpr(name, expr)
+        }
+
+        (p, t) => {
             errors.push(format!(
                 "unexpected {} at {}:{}",
                 t.describe(),
@@ -125,20 +151,20 @@ fn parse_list(tokens: Vec<TokenIndex>, _errors: &mut Vec<String>) -> Vec<Vec<Tok
     let mut args = Vec::new();
     let mut parser = ListParser::Init(Vec::new());
     for token in tokens {
-        parser = match (&token.token, parser) {
-            (Token::Comma, ListParser::Init(arg)) => {
+        parser = match (parser, &token.token) {
+            (ListParser::Init(arg), Token::Comma) => {
                 args.push(arg);
                 ListParser::Separate
             }
-            (Token::Comma, ListParser::Separate) => {
+            (ListParser::Separate, Token::Comma) => {
                 args.push(Vec::new());
                 ListParser::Separate
             }
-            (_, ListParser::Init(mut arg)) => {
+            (ListParser::Init(mut arg), _) => {
                 arg.push(token);
                 ListParser::Init(arg)
             }
-            (_, ListParser::Separate) => {
+            (ListParser::Separate, _) => {
                 let arg = vec![token];
                 ListParser::Init(arg)
             }
@@ -161,18 +187,18 @@ enum ExprParser {
 fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
     let mut parser = ExprParser::Init;
     for token in tokens {
-        parser = match (token.token, parser) {
-            (Token::Ident(name), ExprParser::Init) => ExprParser::Left(Expr::Var(name)),
-            (Token::Int(n), ExprParser::Init) => ExprParser::Left(Expr::Int(n)),
-            (Token::Str(s), ExprParser::Init) => ExprParser::Left(Expr::Str(s)),
-            (Token::Angle(_), ExprParser::Init) => {
+        parser = match (parser, token.token) {
+            (ExprParser::Init, Token::Ident(name)) => ExprParser::Left(Expr::Var(name)),
+            (ExprParser::Init, Token::Int(n)) => ExprParser::Left(Expr::Int(n)),
+            (ExprParser::Init, Token::Str(s)) => ExprParser::Left(Expr::Str(s)),
+            (ExprParser::Init, Token::Angle(_)) => {
                 errors.push(format!(
                     "unexpected meta table access at expression start {}:{}",
                     token.line, token.column
                 ));
                 ExprParser::Init
             }
-            (t, ExprParser::Init) => {
+            (ExprParser::Init, t) => {
                 errors.push(format!(
                     "unexpected token {t:?} at {}:{}",
                     token.line, token.column
@@ -180,11 +206,11 @@ fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
                 ExprParser::Init
             }
 
-            (Token::ColonColon, ExprParser::Left(expr)) => ExprParser::LeftColonColon(expr),
-            (Token::Ident(ident), ExprParser::LeftColonColon(expr)) => {
+            (ExprParser::Left(expr), Token::ColonColon) => ExprParser::LeftColonColon(expr),
+            (ExprParser::LeftColonColon(expr), Token::Ident(ident)) => {
                 ExprParser::Left(Expr::MetaAccess(Box::new(expr), ident))
             }
-            (Token::Angle(tokens), ExprParser::LeftColonColon(expr)) => {
+            (ExprParser::LeftColonColon(expr), Token::Angle(tokens)) => {
                 let mut iter = tokens.into_iter();
                 if let Some(token) = iter.next()
                     && let Token::Ident(ident) = token.token
@@ -199,8 +225,22 @@ fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
                     ExprParser::Left(expr)
                 }
             }
+            (ExprParser::Left(expr), Token::Paren(tokens)) => {
+                let mut args = Vec::new();
+                for arg in parse_list(tokens, errors) {
+                    args.push(parse_expr(arg, errors));
+                }
+                ExprParser::Left(Expr::Call(Box::new(expr), Call { args }))
+            }
+            (ExprParser::LeftColonColon(expr), Token::Paren(tokens)) => {
+                let mut args = Vec::new();
+                for arg in parse_list(tokens, errors) {
+                    args.push(parse_expr(arg, errors));
+                }
+                ExprParser::Left(Expr::Eval(Box::new(expr), Call { args }))
+            }
 
-            (t, p) => {
+            (p, t) => {
                 errors.push(format!(
                     "unexpected {} at {}:{}",
                     t.describe(),

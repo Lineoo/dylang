@@ -50,5 +50,10 @@ fn run(src: &str) -> () {
     }
 
     let mut evaluator = eval::Evaluator::new();
-    evaluator.eval(&program).unwrap();
+    match evaluator.eval(&program) {
+        Ok(_) => (),
+        Err(err) => {
+            println!("Program panicked in evaluation:\n{err}");
+        }
+    };
 }

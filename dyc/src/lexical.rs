@@ -48,12 +48,52 @@ fn consume(
     line: usize,
     column: usize,
 ) -> Lexer {
-    match (ch, lexer) {
-        (Some(ch), Lexer::Ident(mut ident)) if is_ident_continue(ch) => {
+    match (lexer, ch) {
+        (Lexer::Init, Some(ch)) if ch.is_ascii_whitespace() => Lexer::Init,
+        (Lexer::Init, Some(ch)) if is_ident_start(ch) => Lexer::Ident(String::from(ch)),
+        (Lexer::Init, Some(ch)) if ch.is_ascii_digit() => Lexer::Number(String::from(ch)),
+        (Lexer::Init, Some('"')) => Lexer::Str(String::new()),
+        (Lexer::Init, Some('/')) => Lexer::Slash,
+        (Lexer::Init, Some('=')) => {
+            tokens.push(TokenIndex {
+                token: Token::Eq,
+                line,
+                column,
+            });
+            Lexer::Init
+        }
+        (Lexer::Init, Some(';')) => {
+            tokens.push(TokenIndex {
+                token: Token::Semicolon,
+                line,
+                column,
+            });
+            Lexer::Init
+        }
+        (Lexer::Init, Some(',')) => {
+            tokens.push(TokenIndex {
+                token: Token::Comma,
+                line,
+                column,
+            });
+            Lexer::Init
+        }
+        (Lexer::Init, Some('(')) => Lexer::Paren(Box::new(Lexer::Init), Vec::new()),
+        (Lexer::Init, Some('<')) => Lexer::Angle(Box::new(Lexer::Init), Vec::new()),
+        (Lexer::Init, Some(')')) => Lexer::Halt,
+        (Lexer::Init, Some('>')) => Lexer::Halt,
+        (Lexer::Init, Some(':')) => Lexer::Colon,
+        (Lexer::Init, Some(ch)) => {
+            errors.push(format!("unexpected character `{ch}` at {line}:{column}"));
+            Lexer::Init
+        }
+        (Lexer::Init, None) => Lexer::Term,
+
+        (Lexer::Ident(mut ident), Some(ch)) if is_ident_continue(ch) => {
             ident.push(ch);
             Lexer::Ident(ident)
         }
-        (Some(ch), Lexer::Ident(ident)) => {
+        (Lexer::Ident(ident), Some(ch)) => {
             let token = ident_token(ident);
             tokens.push(TokenIndex {
                 token,
@@ -62,12 +102,21 @@ fn consume(
             });
             consume(tokens, errors, Lexer::Init, Some(ch), line, column)
         }
+        (Lexer::Ident(ident), None) => {
+            let token = ident_token(ident);
+            tokens.push(TokenIndex {
+                token,
+                line,
+                column,
+            });
+            Lexer::Term
+        }
 
-        (Some(ch), Lexer::Number(mut number)) if ch.is_ascii_digit() => {
+        (Lexer::Number(mut number), Some(ch)) if ch.is_ascii_digit() => {
             number.push(ch);
             Lexer::Number(number)
         }
-        (Some(ch), Lexer::Number(number)) => match number.parse::<i64>() {
+        (Lexer::Number(number), Some(ch)) => match number.parse::<i64>() {
             Ok(n) => {
                 tokens.push(TokenIndex {
                     token: Token::Int(n),
@@ -81,8 +130,22 @@ fn consume(
                 consume(tokens, errors, Lexer::Init, Some(ch), line, column)
             }
         },
+        (Lexer::Number(number), None) => match number.parse::<i64>() {
+            Ok(n) => {
+                tokens.push(TokenIndex {
+                    token: Token::Int(n),
+                    line,
+                    column,
+                });
+                Lexer::Term
+            }
+            Err(_) => {
+                errors.push(format!("invalid number `{number}` at {line}:{column}"));
+                Lexer::Term
+            }
+        },
 
-        (Some('"'), Lexer::Str(string)) => {
+        (Lexer::Str(string), Some('"')) => {
             tokens.push(TokenIndex {
                 token: Token::Str(string),
                 line,
@@ -90,12 +153,12 @@ fn consume(
             });
             Lexer::Init
         }
-        (Some('\\'), Lexer::Str(string)) => Lexer::StrEscape(string),
-        (Some(ch), Lexer::Str(mut string)) => {
+        (Lexer::Str(string), Some('\\')) => Lexer::StrEscape(string),
+        (Lexer::Str(mut string), Some(ch)) => {
             string.push(ch);
             Lexer::Str(string)
         }
-        (Some(ch), Lexer::StrEscape(mut string)) => {
+        (Lexer::StrEscape(mut string), Some(ch)) => {
             match ch {
                 'n' => string.push('\n'),
                 't' => string.push('\t'),
@@ -112,22 +175,37 @@ fn consume(
             }
             Lexer::Str(string)
         }
+        (Lexer::Str(_) | Lexer::StrEscape(_), None) => {
+            errors.push(format!("unterminated string literal at {line}:{column}"));
+            Lexer::Term
+        }
 
-        (Some('/'), Lexer::Slash) => Lexer::LineAnnotation,
-        (Some('*'), Lexer::Slash) => Lexer::BlockAnnotation,
-        (Some(ch), Lexer::Slash) => {
+        (Lexer::Slash, Some('/')) => Lexer::LineAnnotation,
+        (Lexer::Slash, Some('*')) => Lexer::BlockAnnotation,
+        (Lexer::Slash, Some(ch)) => {
             errors.push(format!("unexpected character `/` at {line}:{column}"));
             consume(tokens, errors, Lexer::Init, Some(ch), line, column)
         }
+        (Lexer::Slash, None) => {
+            errors.push(format!("unexpected character `/` at {line}:{column}"));
+            Lexer::Term
+        }
 
-        (Some('\n'), Lexer::LineAnnotation) => Lexer::Init,
-        (Some('*'), Lexer::BlockAnnotation) => Lexer::BlockAnnotationEnd,
-        (Some('/'), Lexer::BlockAnnotationEnd) => Lexer::Init,
-        (Some(_), Lexer::BlockAnnotationEnd) => Lexer::BlockAnnotation,
-        (Some(_), Lexer::LineAnnotation) => Lexer::LineAnnotation,
-        (Some(_), Lexer::BlockAnnotation) => Lexer::BlockAnnotation,
+        (Lexer::LineAnnotation, Some('\n')) => Lexer::Init,
+        (Lexer::LineAnnotation, Some(_)) => Lexer::LineAnnotation,
+        (Lexer::LineAnnotation, None) => Lexer::Term,
 
-        (Some(ch), Lexer::Paren(mut sub, mut sub_tokens)) => {
+
+        (Lexer::BlockAnnotation, Some('*')) => Lexer::BlockAnnotationEnd,
+        (Lexer::BlockAnnotationEnd, Some('/')) => Lexer::Init,
+        (Lexer::BlockAnnotationEnd, Some(_)) => Lexer::BlockAnnotation,
+        (Lexer::BlockAnnotation, Some(_)) => Lexer::BlockAnnotation,
+        (Lexer::BlockAnnotation | Lexer::BlockAnnotationEnd, None) => {
+            errors.push(format!("unterminated block comment at {line}:{column}"));
+            Lexer::Term
+        }
+
+        (Lexer::Paren(mut sub, mut sub_tokens), Some(ch)) => {
             let mut sub_lexer = std::mem::take(sub.as_mut());
             sub_lexer = consume(&mut sub_tokens, errors, sub_lexer, Some(ch), line, column);
             if let Lexer::Halt = sub_lexer {
@@ -142,7 +220,12 @@ fn consume(
                 Lexer::Paren(sub, sub_tokens)
             }
         }
-        (Some(ch), Lexer::Angle(mut sub, mut sub_tokens)) => {
+        (Lexer::Paren(..), None) => {
+            errors.push(format!("unclosed parentheses block at {line}:{column}"));
+            Lexer::Term
+        }
+
+        (Lexer::Angle(mut sub, mut sub_tokens), Some(ch)) => {
             let mut sub_lexer = std::mem::take(sub.as_mut());
             sub_lexer = consume(&mut sub_tokens, errors, sub_lexer, Some(ch), line, column);
             if let Lexer::Halt = sub_lexer {
@@ -157,47 +240,12 @@ fn consume(
                 Lexer::Angle(sub, sub_tokens)
             }
         }
-
-        (Some(ch), Lexer::Init) if ch.is_ascii_whitespace() => Lexer::Init,
-        (Some(ch), Lexer::Init) if is_ident_start(ch) => Lexer::Ident(String::from(ch)),
-        (Some(ch), Lexer::Init) if ch.is_ascii_digit() => Lexer::Number(String::from(ch)),
-        (Some('"'), Lexer::Init) => Lexer::Str(String::new()),
-        (Some('/'), Lexer::Init) => Lexer::Slash,
-        (Some('='), Lexer::Init) => {
-            tokens.push(TokenIndex {
-                token: Token::Eq,
-                line,
-                column,
-            });
-            Lexer::Init
-        }
-        (Some(';'), Lexer::Init) => {
-            tokens.push(TokenIndex {
-                token: Token::Semicolon,
-                line,
-                column,
-            });
-            Lexer::Init
-        }
-        (Some(','), Lexer::Init) => {
-            tokens.push(TokenIndex {
-                token: Token::Comma,
-                line,
-                column,
-            });
-            Lexer::Init
-        }
-        (Some('('), Lexer::Init) => Lexer::Paren(Box::new(Lexer::Init), Vec::new()),
-        (Some('<'), Lexer::Init) => Lexer::Angle(Box::new(Lexer::Init), Vec::new()),
-        (Some(')'), Lexer::Init) => Lexer::Halt,
-        (Some('>'), Lexer::Init) => Lexer::Halt,
-        (Some(':'), Lexer::Init) => Lexer::Colon,
-        (Some(ch), Lexer::Init) => {
-            errors.push(format!("unexpected character `{ch}` at {line}:{column}"));
-            Lexer::Init
+        (Lexer::Angle(..), None) => {
+            errors.push(format!("unclosed angle block at {line}:{column}"));
+            Lexer::Term
         }
 
-        (Some(':'), Lexer::Colon) => {
+        (Lexer::Colon, Some(':')) => {
             tokens.push(TokenIndex {
                 token: Token::ColonColon,
                 line,
@@ -205,7 +253,7 @@ fn consume(
             });
             Lexer::Init
         }
-        (Some(ch), Lexer::Colon) => {
+        (Lexer::Colon, Some(ch)) => {
             tokens.push(TokenIndex {
                 token: Token::Colon,
                 line,
@@ -213,46 +261,7 @@ fn consume(
             });
             consume(tokens, errors, Lexer::Init, Some(ch), line, column)
         }
-
-        (Some(ch), Lexer::Term | Lexer::Halt) => {
-            errors.push(format!(
-                "terminated lexer try to consume `{ch}` at {line}:{column}"
-            ));
-            Lexer::Init
-        }
-
-        (None, Lexer::Ident(ident)) => {
-            let token = ident_token(ident);
-            tokens.push(TokenIndex {
-                token,
-                line,
-                column,
-            });
-            Lexer::Term
-        }
-        (None, Lexer::Number(number)) => match number.parse::<i64>() {
-            Ok(n) => {
-                tokens.push(TokenIndex {
-                    token: Token::Int(n),
-                    line,
-                    column,
-                });
-                Lexer::Term
-            }
-            Err(_) => {
-                errors.push(format!("invalid number `{number}` at {line}:{column}"));
-                Lexer::Term
-            }
-        },
-        (None, Lexer::Str(_) | Lexer::StrEscape(_)) => {
-            errors.push(format!("unterminated string literal at {line}:{column}"));
-            Lexer::Term
-        }
-        (None, Lexer::Slash) => {
-            errors.push(format!("unexpected character `/` at {line}:{column}"));
-            Lexer::Term
-        }
-        (None, Lexer::Colon) => {
+        (Lexer::Colon, None) => {
             tokens.push(TokenIndex {
                 token: Token::Colon,
                 line,
@@ -260,19 +269,22 @@ fn consume(
             });
             Lexer::Term
         }
-        (None, Lexer::BlockAnnotation | Lexer::BlockAnnotationEnd) => {
-            errors.push(format!("unterminated block comment at {line}:{column}"));
-            Lexer::Term
+
+        (Lexer::Term, Some(ch)) => {
+            errors.push(format!(
+                "terminated lexer try to consume `{ch}` at {line}:{column}"
+            ));
+            Lexer::Init
         }
-        (None, Lexer::Paren(..)) => {
-            errors.push(format!("unclosed parentheses block at {line}:{column}"));
-            Lexer::Term
+        (Lexer::Term, None) => Lexer::Term,
+
+        (Lexer::Halt, Some(ch)) => {
+            errors.push(format!(
+                "halted lexer try to consume `{ch}` at {line}:{column}"
+            ));
+            Lexer::Init
         }
-        (None, Lexer::Angle(..)) => {
-            errors.push(format!("unclosed angle block at {line}:{column}"));
-            Lexer::Term
-        }
-        (None, Lexer::LineAnnotation | Lexer::Init | Lexer::Term | Lexer::Halt) => Lexer::Term,
+        (Lexer::Halt, None) => Lexer::Halt,
     }
 }
 

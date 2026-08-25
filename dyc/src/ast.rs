@@ -8,8 +8,7 @@ pub enum Stmt {
     Let(Let),
     Assign(Assign),
     Impl(Assign),
-    Call(Call),
-    Eval(Call),
+    Expr(Expr),
 }
 
 impl std::fmt::Debug for Stmt {
@@ -18,8 +17,7 @@ impl std::fmt::Debug for Stmt {
             Stmt::Let(v) => v.fmt(f),
             Stmt::Assign(v) => v.fmt(f),
             Stmt::Impl(v) => v.fmt(f),
-            Stmt::Call(v) => v.fmt(f),
-            Stmt::Eval(v) => v.fmt(f),
+            Stmt::Expr(v) => v.fmt(f),
         }
     }
 }
@@ -31,6 +29,9 @@ pub enum Expr {
     Var(String),
     MetaTabelAccess(Box<Expr>, String),
     MetaAccess(Box<Expr>, String),
+    Block(Vec<Stmt>, Option<Box<Expr>>),
+    Call(Box<Expr>, Call),
+    Eval(Box<Expr>, Call),
 }
 
 #[derive(Debug, Clone)]
@@ -47,6 +48,5 @@ pub struct Assign {
 
 #[derive(Debug, Clone)]
 pub struct Call {
-    pub var: String,
     pub args: Vec<Expr>,
 }
