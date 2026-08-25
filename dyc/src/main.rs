@@ -38,7 +38,7 @@ fn run(src: &str) -> () {
         process::exit(1);
     }
 
-    let program = syntax::parse(tokens, &mut errors);
+    let program = syntax::parse_block(tokens, &mut errors);
 
     if !errors.is_empty() {
         println!("{program:?}\n");

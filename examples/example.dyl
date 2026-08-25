@@ -121,7 +121,11 @@ fn echo(a) {
 let one = echo(1); // echo(1) 整个都被传染为动态解析
 // one 失去所有类型保证和常值保证
 
-let eval_one = println::(dyn(1)); // X 动态的值不能进入 eval 调用！
+let one_const impl 1;
+
+println::(dyn(1))   // 动态的值进入 eval 调用会输出 Dyn(Int(1)) 而不是 Int(1)
+println::(dyn(one)) // 输出 Dyn(Var("one")) 而不是 Var("one")
+println::(dyn(one_const::<i32>)) // 输出 Dyn(MetaTableFetch(Var("one_const"), Var("i32"))) 而不是 Int(1)
 
 // 这边假设一个脏函数 cmp(a, b) 会直接动态解析所有传入的符号
 // 接下来演示如何包装这个 cmp 使其静态分析无害化

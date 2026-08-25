@@ -5,12 +5,15 @@ pub enum Token {
     Str(String),
     Let,
     Impl,
+    Fn,
     Semicolon,
     Comma,
     ColonColon,
     Colon,
     Paren(Vec<TokenIndex>),
     Angle(Vec<TokenIndex>),
+    Curly(Vec<TokenIndex>),
+    Square(Vec<TokenIndex>),
     Eq,
 }
 
@@ -35,12 +38,15 @@ impl Token {
             Token::Str(s) => format!("string `{s}`"),
             Token::Let => "keyword `let`".to_string(),
             Token::Impl => "keyword `impl`".to_string(),
+            Token::Fn => "keyword `fn`".to_string(),
             Token::Semicolon => "`;`".to_string(),
             Token::Comma => "`,`".to_string(),
             Token::ColonColon => "`::`".to_string(),
             Token::Colon => "`:`".to_string(),
             Token::Paren(_) => "`(...)`".to_string(),
             Token::Angle(_) => "`<...>`".to_string(),
+            Token::Curly(_) => "`{...}`".to_string(),
+            Token::Square(_) => "`[...]`".to_string(),
             Token::Eq => "`=`".to_string(),
         }
     }

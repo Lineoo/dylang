@@ -1,7 +1,7 @@
-use crate::ast::{Assign, Call, Expr, Let, Program, Stmt};
+use crate::ast::{Assign, Block, Call, Expr, Func, Let, Stmt, StmtIndex};
 use crate::token::{Token, TokenIndex};
 
-enum Parser {
+enum BlockParser {
     Init,
     Let,
     LetVar(String),
@@ -9,125 +9,174 @@ enum Parser {
     ExprAssignExpr(String, Vec<TokenIndex>),
     ExprImplExpr(String, Vec<TokenIndex>),
     Expr(Vec<TokenIndex>),
+    Fn,
+    FnVar(String),
+    FnVarArgs(String, Vec<TokenIndex>),
 }
 
-pub fn parse(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Program {
-    let mut program = Program { stmts: Vec::new() };
-    let mut parser = Parser::Init;
+pub fn parse_block(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Block {
+    let mut block = Block {
+        stmts: Vec::new(),
+        expr: None,
+    };
+    let mut parser = BlockParser::Init;
 
     for token in tokens {
-        parser = consume(&mut program, errors, parser, token)
+        parser = parse_block_consume(&mut block, errors, parser, token)
     }
 
-    if !matches!(parser, Parser::Init) {
-        errors.push(String::from("unexpected end of file"));
+    match parser {
+        BlockParser::Init => (),
+        BlockParser::Expr(expr) => block.expr = Some(parse_expr(expr, errors)),
+        _ => errors.push(String::from("unexpected end of block")),
     }
 
-    program
+    block
 }
 
-fn consume(
-    program: &mut Program,
+fn parse_block_consume(
+    block: &mut Block,
     errors: &mut Vec<String>,
-    parser: Parser,
+    parser: BlockParser,
     token: TokenIndex,
-) -> Parser {
+) -> BlockParser {
     match (parser, token.token) {
-        (Parser::Init, Token::Let) => Parser::Let,
-        (Parser::Init, Token::Ident(name)) => Parser::Expr(vec![TokenIndex {
-            token: Token::Ident(name),
+        (BlockParser::Init, Token::Let) => BlockParser::Let,
+        (BlockParser::Init, Token::Fn) => BlockParser::Fn,
+        (BlockParser::Init, t) => BlockParser::Expr(vec![TokenIndex {
+            token: t,
             line: token.line,
             column: token.column,
         }]),
 
-        (Parser::Expr(expr), Token::Eq) => {
+        (BlockParser::Expr(expr), Token::Eq) => {
             let expr = parse_expr(expr, errors);
             if let Expr::Var(lval) = expr {
-                Parser::ExprAssignExpr(lval, Vec::new())
+                BlockParser::ExprAssignExpr(lval, Vec::new())
             } else {
                 errors.push("only support variable as left value".into());
-                Parser::Init
+                BlockParser::Init
             }
         }
-        (Parser::Expr(expr), Token::Impl) => {
+        (BlockParser::Expr(expr), Token::Impl) => {
             let expr = parse_expr(expr, errors);
             if let Expr::Var(lval) = expr {
-                Parser::ExprImplExpr(lval, Vec::new())
+                BlockParser::ExprImplExpr(lval, Vec::new())
             } else {
                 errors.push("only support variable as impl value".into());
-                Parser::Init
+                BlockParser::Init
             }
         }
-        (Parser::Expr(expr), Token::Semicolon) => {
+        (BlockParser::Expr(expr), Token::Semicolon) => {
             let expr = parse_expr(expr, errors);
-            program.stmts.push(Stmt::Expr(expr));
-            Parser::Init
+            block.stmts.push(StmtIndex {
+                stmt: Stmt::Expr(expr),
+                line: token.line,
+                column: token.column,
+            });
+            BlockParser::Init
         }
-        (Parser::Expr(mut expr), t) => {
+        (BlockParser::Expr(mut expr), t) => {
             expr.push(TokenIndex {
                 token: t,
                 line: token.line,
                 column: token.column,
             });
-            Parser::Expr(expr)
+            BlockParser::Expr(expr)
         }
 
-        (Parser::LetVarExpr(name, expr), Token::Semicolon) => {
-            program.stmts.push(Stmt::Let(Let {
-                var: name.clone(),
-                assign: Some(Assign {
+        (BlockParser::ExprAssignExpr(var, expr), Token::Semicolon) => {
+            let expr = parse_expr(expr, errors);
+            block.stmts.push(StmtIndex {
+                stmt: Stmt::Assign(Assign { var, expr }),
+                line: token.line,
+                column: token.column,
+            });
+            BlockParser::Init
+        }
+        (BlockParser::ExprAssignExpr(name, mut expr), t) => {
+            expr.push(TokenIndex {
+                token: t,
+                line: token.line,
+                column: token.column,
+            });
+            BlockParser::ExprAssignExpr(name, expr)
+        }
+
+        (BlockParser::ExprImplExpr(var, expr), Token::Semicolon) => {
+            let expr = parse_expr(expr, errors);
+            block.stmts.push(StmtIndex {
+                stmt: Stmt::Impl(Assign { var, expr }),
+                line: token.line,
+                column: token.column,
+            });
+            BlockParser::Init
+        }
+        (BlockParser::ExprImplExpr(name, mut expr), t) => {
+            expr.push(TokenIndex {
+                token: t,
+                line: token.line,
+                column: token.column,
+            });
+            BlockParser::ExprImplExpr(name, expr)
+        }
+
+        (BlockParser::Let, Token::Ident(name)) => BlockParser::LetVar(name),
+
+        (BlockParser::LetVar(name), Token::Eq) => BlockParser::LetVarExpr(name, Vec::new()),
+        (BlockParser::LetVar(name), Token::Semicolon) => {
+            block.stmts.push(StmtIndex {
+                stmt: Stmt::Let(Let {
                     var: name,
-                    expr: parse_expr(expr, errors),
+                    assign: None,
                 }),
-            }));
-            Parser::Init
+                line: token.line,
+                column: token.column,
+            });
+            BlockParser::Init
         }
-        (Parser::LetVarExpr(name, mut expr), t) => {
+
+        (BlockParser::LetVarExpr(name, expr), Token::Semicolon) => {
+            block.stmts.push(StmtIndex {
+                stmt: Stmt::Let(Let {
+                    var: name.clone(),
+                    assign: Some(Assign {
+                        var: name,
+                        expr: parse_expr(expr, errors),
+                    }),
+                }),
+                line: token.line,
+                column: token.column,
+            });
+            BlockParser::Init
+        }
+        (BlockParser::LetVarExpr(name, mut expr), t) => {
             expr.push(TokenIndex {
                 token: t,
                 line: token.line,
                 column: token.column,
             });
-            Parser::LetVarExpr(name, expr)
+            BlockParser::LetVarExpr(name, expr)
         }
 
-        (Parser::LetVar(name), Token::Eq) => Parser::LetVarExpr(name, Vec::new()),
-        (Parser::LetVar(name), Token::Semicolon) => {
-            program.stmts.push(Stmt::Let(Let {
-                var: name,
-                assign: None,
-            }));
-            Parser::Init
-        }
-
-        (Parser::Let, Token::Ident(name)) => Parser::LetVar(name),
-
-        (Parser::ExprAssignExpr(var, expr), Token::Semicolon) => {
-            let expr = parse_expr(expr, errors);
-            program.stmts.push(Stmt::Assign(Assign { var, expr }));
-            Parser::Init
-        }
-        (Parser::ExprAssignExpr(name, mut expr), t) => {
-            expr.push(TokenIndex {
-                token: t,
+        (BlockParser::Fn, Token::Ident(var)) => BlockParser::FnVar(var),
+        (BlockParser::FnVar(var), Token::Paren(args)) => BlockParser::FnVarArgs(var, args),
+        (BlockParser::FnVarArgs(var, args_tokens), Token::Curly(block_tokens)) => {
+            let mut args = Vec::new();
+            for arg in parse_list(args_tokens, errors) {
+                args.push(parse_expr(arg, errors));
+            }
+            let fn_block = parse_block(block_tokens, errors);
+            block.stmts.push(StmtIndex {
+                stmt: Stmt::Func(Func {
+                    var,
+                    args,
+                    block: fn_block,
+                }),
                 line: token.line,
                 column: token.column,
             });
-            Parser::ExprAssignExpr(name, expr)
-        }
-
-        (Parser::ExprImplExpr(var, expr), Token::Semicolon) => {
-            let expr = parse_expr(expr, errors);
-            program.stmts.push(Stmt::Impl(Assign { var, expr }));
-            Parser::Init
-        }
-        (Parser::ExprImplExpr(name, mut expr), t) => {
-            expr.push(TokenIndex {
-                token: t,
-                line: token.line,
-                column: token.column,
-            });
-            Parser::ExprImplExpr(name, expr)
+            BlockParser::Init
         }
 
         (p, t) => {
@@ -198,6 +247,10 @@ fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
                 ));
                 ExprParser::Init
             }
+            (ExprParser::Init, Token::Curly(curly)) => {
+                let block = parse_block(curly, errors);
+                ExprParser::Left(Expr::Block(Box::new(block)))
+            }
             (ExprParser::Init, t) => {
                 errors.push(format!(
                     "unexpected token {t:?} at {}:{}",
@@ -207,6 +260,21 @@ fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
             }
 
             (ExprParser::Left(expr), Token::ColonColon) => ExprParser::LeftColonColon(expr),
+            (ExprParser::Left(expr), Token::Paren(tokens)) => {
+                let mut args = Vec::new();
+                for arg in parse_list(tokens, errors) {
+                    args.push(parse_expr(arg, errors));
+                }
+                ExprParser::Left(Expr::Call(Box::new(expr), Call { args }))
+            }
+            (ExprParser::Left(expr), t) => {
+                errors.push(format!(
+                    "unexpected token {t:?} at expression {}:{}",
+                    token.line, token.column
+                ));
+                ExprParser::Left(expr)
+            }
+
             (ExprParser::LeftColonColon(expr), Token::Ident(ident)) => {
                 ExprParser::Left(Expr::MetaAccess(Box::new(expr), ident))
             }
@@ -225,13 +293,6 @@ fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
                     ExprParser::Left(expr)
                 }
             }
-            (ExprParser::Left(expr), Token::Paren(tokens)) => {
-                let mut args = Vec::new();
-                for arg in parse_list(tokens, errors) {
-                    args.push(parse_expr(arg, errors));
-                }
-                ExprParser::Left(Expr::Call(Box::new(expr), Call { args }))
-            }
             (ExprParser::LeftColonColon(expr), Token::Paren(tokens)) => {
                 let mut args = Vec::new();
                 for arg in parse_list(tokens, errors) {
@@ -239,15 +300,12 @@ fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
                 }
                 ExprParser::Left(Expr::Eval(Box::new(expr), Call { args }))
             }
-
-            (p, t) => {
+            (ExprParser::LeftColonColon(expr), t) => {
                 errors.push(format!(
-                    "unexpected {} at {}:{}",
-                    t.describe(),
-                    token.line,
-                    token.column
+                    "unexpected token {t:?} after `::` {}:{}",
+                    token.line, token.column
                 ));
-                p
+                ExprParser::Left(expr)
             }
         }
     }
@@ -260,8 +318,7 @@ fn parse_expr(tokens: Vec<TokenIndex>, errors: &mut Vec<String>) -> Expr {
         }
         ExprParser::Init => {
             errors.push(String::from("expect expr"));
-            // FIXME nil
-            Expr::Var("nil".into())
+            Expr::Nil
         }
     }
 }

@@ -14,6 +14,8 @@ enum Lexer {
     Colon,
     Paren(Box<Lexer>, Vec<TokenIndex>),
     Angle(Box<Lexer>, Vec<TokenIndex>),
+    Curly(Box<Lexer>, Vec<TokenIndex>),
+    Square(Box<Lexer>, Vec<TokenIndex>),
     LineAnnotation,
     BlockAnnotation,
     BlockAnnotationEnd,
@@ -32,15 +34,15 @@ pub fn tokenize(src: &str, errors: &mut Vec<String>) -> Vec<TokenIndex> {
         }
         column += 1;
 
-        lexer = consume(&mut tokens, errors, lexer, Some(ch), line, column);
+        lexer = tokenize_consume(&mut tokens, errors, lexer, Some(ch), line, column);
     }
 
-    consume(&mut tokens, errors, lexer, None, line, column);
+    tokenize_consume(&mut tokens, errors, lexer, None, line, column);
 
     tokens
 }
 
-fn consume(
+fn tokenize_consume(
     tokens: &mut Vec<TokenIndex>,
     errors: &mut Vec<String>,
     lexer: Lexer,
@@ -79,9 +81,13 @@ fn consume(
             Lexer::Init
         }
         (Lexer::Init, Some('(')) => Lexer::Paren(Box::new(Lexer::Init), Vec::new()),
-        (Lexer::Init, Some('<')) => Lexer::Angle(Box::new(Lexer::Init), Vec::new()),
         (Lexer::Init, Some(')')) => Lexer::Halt,
+        (Lexer::Init, Some('<')) => Lexer::Angle(Box::new(Lexer::Init), Vec::new()),
         (Lexer::Init, Some('>')) => Lexer::Halt,
+        (Lexer::Init, Some('{')) => Lexer::Curly(Box::new(Lexer::Init), Vec::new()),
+        (Lexer::Init, Some('}')) => Lexer::Halt,
+        (Lexer::Init, Some('[')) => Lexer::Square(Box::new(Lexer::Init), Vec::new()),
+        (Lexer::Init, Some(']')) => Lexer::Halt,
         (Lexer::Init, Some(':')) => Lexer::Colon,
         (Lexer::Init, Some(ch)) => {
             errors.push(format!("unexpected character `{ch}` at {line}:{column}"));
@@ -93,23 +99,14 @@ fn consume(
             ident.push(ch);
             Lexer::Ident(ident)
         }
-        (Lexer::Ident(ident), Some(ch)) => {
-            let token = ident_token(ident);
+        (Lexer::Ident(ident), ch) => {
+            let token = ident_keyword(ident);
             tokens.push(TokenIndex {
                 token,
                 line,
                 column,
             });
-            consume(tokens, errors, Lexer::Init, Some(ch), line, column)
-        }
-        (Lexer::Ident(ident), None) => {
-            let token = ident_token(ident);
-            tokens.push(TokenIndex {
-                token,
-                line,
-                column,
-            });
-            Lexer::Term
+            tokenize_consume(tokens, errors, Lexer::Init, ch, line, column)
         }
 
         (Lexer::Number(mut number), Some(ch)) if ch.is_ascii_digit() => {
@@ -123,11 +120,11 @@ fn consume(
                     line,
                     column,
                 });
-                consume(tokens, errors, Lexer::Init, Some(ch), line, column)
+                tokenize_consume(tokens, errors, Lexer::Init, Some(ch), line, column)
             }
             Err(_) => {
                 errors.push(format!("invalid number `{number}` at {line}:{column}"));
-                consume(tokens, errors, Lexer::Init, Some(ch), line, column)
+                tokenize_consume(tokens, errors, Lexer::Init, Some(ch), line, column)
             }
         },
         (Lexer::Number(number), None) => match number.parse::<i64>() {
@@ -184,7 +181,7 @@ fn consume(
         (Lexer::Slash, Some('*')) => Lexer::BlockAnnotation,
         (Lexer::Slash, Some(ch)) => {
             errors.push(format!("unexpected character `/` at {line}:{column}"));
-            consume(tokens, errors, Lexer::Init, Some(ch), line, column)
+            tokenize_consume(tokens, errors, Lexer::Init, Some(ch), line, column)
         }
         (Lexer::Slash, None) => {
             errors.push(format!("unexpected character `/` at {line}:{column}"));
@@ -194,7 +191,6 @@ fn consume(
         (Lexer::LineAnnotation, Some('\n')) => Lexer::Init,
         (Lexer::LineAnnotation, Some(_)) => Lexer::LineAnnotation,
         (Lexer::LineAnnotation, None) => Lexer::Term,
-
 
         (Lexer::BlockAnnotation, Some('*')) => Lexer::BlockAnnotationEnd,
         (Lexer::BlockAnnotationEnd, Some('/')) => Lexer::Init,
@@ -207,7 +203,7 @@ fn consume(
 
         (Lexer::Paren(mut sub, mut sub_tokens), Some(ch)) => {
             let mut sub_lexer = std::mem::take(sub.as_mut());
-            sub_lexer = consume(&mut sub_tokens, errors, sub_lexer, Some(ch), line, column);
+            sub_lexer = tokenize_consume(&mut sub_tokens, errors, sub_lexer, Some(ch), line, column);
             if let Lexer::Halt = sub_lexer {
                 tokens.push(TokenIndex {
                     token: Token::Paren(sub_tokens),
@@ -227,7 +223,7 @@ fn consume(
 
         (Lexer::Angle(mut sub, mut sub_tokens), Some(ch)) => {
             let mut sub_lexer = std::mem::take(sub.as_mut());
-            sub_lexer = consume(&mut sub_tokens, errors, sub_lexer, Some(ch), line, column);
+            sub_lexer = tokenize_consume(&mut sub_tokens, errors, sub_lexer, Some(ch), line, column);
             if let Lexer::Halt = sub_lexer {
                 tokens.push(TokenIndex {
                     token: Token::Angle(sub_tokens),
@@ -245,6 +241,46 @@ fn consume(
             Lexer::Term
         }
 
+        (Lexer::Curly(mut sub, mut sub_tokens), Some(ch)) => {
+            let mut sub_lexer = std::mem::take(sub.as_mut());
+            sub_lexer = tokenize_consume(&mut sub_tokens, errors, sub_lexer, Some(ch), line, column);
+            if let Lexer::Halt = sub_lexer {
+                tokens.push(TokenIndex {
+                    token: Token::Curly(sub_tokens),
+                    line,
+                    column,
+                });
+                Lexer::Init
+            } else {
+                *sub = sub_lexer;
+                Lexer::Curly(sub, sub_tokens)
+            }
+        }
+        (Lexer::Curly(..), None) => {
+            errors.push(format!("unclosed curly block at {line}:{column}"));
+            Lexer::Term
+        }
+
+        (Lexer::Square(mut sub, mut sub_tokens), Some(ch)) => {
+            let mut sub_lexer = std::mem::take(sub.as_mut());
+            sub_lexer = tokenize_consume(&mut sub_tokens, errors, sub_lexer, Some(ch), line, column);
+            if let Lexer::Halt = sub_lexer {
+                tokens.push(TokenIndex {
+                    token: Token::Square(sub_tokens),
+                    line,
+                    column,
+                });
+                Lexer::Init
+            } else {
+                *sub = sub_lexer;
+                Lexer::Curly(sub, sub_tokens)
+            }
+        }
+        (Lexer::Square(..), None) => {
+            errors.push(format!("unclosed square block at {line}:{column}"));
+            Lexer::Term
+        }
+
         (Lexer::Colon, Some(':')) => {
             tokens.push(TokenIndex {
                 token: Token::ColonColon,
@@ -259,7 +295,7 @@ fn consume(
                 line,
                 column,
             });
-            consume(tokens, errors, Lexer::Init, Some(ch), line, column)
+            tokenize_consume(tokens, errors, Lexer::Init, Some(ch), line, column)
         }
         (Lexer::Colon, None) => {
             tokens.push(TokenIndex {
@@ -288,10 +324,11 @@ fn consume(
     }
 }
 
-fn ident_token(ident: String) -> Token {
+fn ident_keyword(ident: String) -> Token {
     match &ident[..] {
         "let" => Token::Let,
         "impl" => Token::Impl,
+        "fn" => Token::Fn,
         _ => Token::Ident(ident),
     }
 }
